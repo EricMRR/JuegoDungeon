@@ -33,6 +33,12 @@
     #npc-state { font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
     .simulation-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
     #tick-label { color: #a4dfba; font-variant-numeric: tabular-nums; }
+    .player-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+    .direction-pad { display: grid; grid-template-columns: repeat(3, 38px); gap: 4px; }
+    .direction-pad button { padding: 6px; min-height: 36px; }
+    #player-north { grid-column: 2; } #player-west { grid-column: 1; grid-row: 2; }
+    #player-south { grid-column: 2; grid-row: 2; } #player-east { grid-column: 3; grid-row: 2; }
+    #player-position { font-variant-numeric: tabular-nums; }
     [hidden] { display: none !important; } #status { border-left: 3px solid #a4dfba; padding: 10px 14px; background: #1d2e29; }
     #status.error { border-color: #f5aa9b; background: #382621; } footer { padding-top: 0; font-size: 13px; }
     .legend { font-size: 12px; margin: 14px 0 0; color: #9aabb9; } .legend span { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
@@ -72,12 +78,21 @@
           <div><h2 id="map-title">Sin terreno</h2><p id="map-meta" class="muted">Genera uno o importa un archivo JSON.</p></div>
           <label>Vista<select id="view" disabled><option value="tiles">Superior</option><option value="text">Texto</option><option value="none">Sin representación</option></select></label>
         </div>
-        <div class="viewport">
+        <div id="viewport" class="viewport" tabindex="0" aria-label="Zona de juego" aria-describedby="player-help">
           <canvas id="map" role="img" aria-label="Mapa del terreno" hidden></canvas>
           <pre id="text-map" aria-label="Mapa del terreno en texto" hidden></pre>
           <p id="empty" class="muted">El mundo comienza aquí.</p>
         </div>
-        <p class="legend"><span style="background:#f3bd75"></span>NPC (N) &nbsp; <span style="background:#263342"></span>Roca (#) &nbsp; <span style="background:#a4bca7"></span>Suelo transitable (.)</p>
+        <div class="player-controls">
+          <div class="direction-pad" role="group" aria-label="Mover jugador">
+            <button id="player-north" type="button" aria-label="Mover arriba" disabled>↑</button>
+            <button id="player-west" type="button" aria-label="Mover a la izquierda" disabled>←</button>
+            <button id="player-south" type="button" aria-label="Mover abajo" disabled>↓</button>
+            <button id="player-east" type="button" aria-label="Mover a la derecha" disabled>→</button>
+          </div>
+          <div><strong id="player-position">Sin jugador</strong><p id="player-help" class="muted" style="margin:4px 0">Muévete con las flechas o WASD. Cada pulsación avanza una celda; no necesitas iniciar los ticks.</p></div>
+        </div>
+        <p class="legend"><span style="background:#70c9ff"></span>Jugador (@) &nbsp; <span style="background:#f3bd75"></span>NPC (N) &nbsp; <span style="background:#263342"></span>Roca (#) &nbsp; <span style="background:#a4bca7"></span>Suelo transitable (.)</p>
         <div class="actions"><button id="save" type="button" disabled>Guardar terreno</button><button id="export" type="button" disabled>Exportar JSON</button></div>
       </section>
       <section>
@@ -255,6 +270,7 @@
       if (!Number.isSafeInteger(simulation.tick) || simulation.tick >= Number.MAX_SAFE_INTEGER) throw new Error('El contador de ticks alcanzó su límite.');
       const npcs = simulation.npcs.map(npc => ({ ...npc, position: { ...npc.position }, runtime: { ...npc.runtime } }));
       const occupied = new Set(npcs.map(npc => key(npc.position)));
+      if (simulation.player) occupied.add(key(simulation.player.position));
       // Stable array order determines priority when two NPC request the same cell.
       for (const npc of npcs) {
         if (!npc.enabled) { npc.runtime.status = 'disabled'; continue; }
@@ -265,14 +281,45 @@
         handlers[action.type](npc, action, map, occupied);
         occupied.add(key(npc.position));
       }
-      return { formatVersion: 1, tick: simulation.tick + 1, npcs };
+      return { ...simulation, formatVersion: 1, tick: simulation.tick + 1, npcs };
     }
     globalThis.NpcCore = Object.freeze({ validateNpcs, advance, isFloor });
   })();
   </script>
 
+  <!-- Jugador: comandos y posiciones del mundo, sin teclado, canvas ni reloj. -->
+  <script id="player-core">
+  (() => {
+    'use strict';
+    const directions = Object.freeze({ north: { x: 0, y: -1 }, south: { x: 0, y: 1 }, west: { x: -1, y: 0 }, east: { x: 1, y: 0 } });
+    const samePosition = (a, b) => a.x === b.x && a.y === b.y;
+    function validatePlayer(value, map, npcs) {
+      if (value === undefined) {
+        const occupied = new Set(npcs.map(npc => npc.position.y * map.width + npc.position.x));
+        const index = map.tiles.findIndex((tile, i) => tile === 'floor' && !occupied.has(i));
+        return index < 0 ? null : { id: 'player', name: 'Jugador', position: { x: index % map.width, y: Math.floor(index / map.width) } };
+      }
+      if (value === null) return null;
+      if (value.id !== 'player' || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 80 || !globalThis.NpcCore.isFloor(map, value.position)) throw new Error('El jugador necesita una posición transitable y un nombre válido.');
+      if (npcs.some(npc => samePosition(npc.position, value.position))) throw new Error('El jugador y los NPC no pueden ocupar la misma celda.');
+      return { id: 'player', name: value.name.trim(), position: { x: value.position.x, y: value.position.y } };
+    }
+    function move(map, simulation, direction) {
+      const delta = Object.hasOwn(directions, direction) ? directions[direction] : null;
+      if (!delta) throw new Error('Dirección inválida. Usa north, south, west o east.');
+      const player = simulation.player;
+      if (!player) return { simulation, moved: false, reason: 'no-player' };
+      const target = { x: player.position.x + delta.x, y: player.position.y + delta.y };
+      if (!globalThis.NpcCore.isFloor(map, target)) return { simulation, moved: false, reason: 'terrain' };
+      if (simulation.npcs.some(npc => samePosition(npc.position, target))) return { simulation, moved: false, reason: 'npc' };
+      return { simulation: { ...simulation, player: { ...player, position: target } }, moved: true, reason: null };
+    }
+    globalThis.PlayerCore = Object.freeze({ validatePlayer, move });
+  })();
+  </script>
+
   <!-- Composición del mundo: terreno + simulación. Los JSON de terreno anteriores
-       se migran a una simulación vacía en tick 0 sin modificar sus celdas. -->
+       se migran sin modificar sus celdas. Si falta el jugador, aparece en suelo libre. -->
   <script id="world-core">
   (() => {
     'use strict';
@@ -281,7 +328,9 @@
       const map = terrain.validateMap(value);
       const simulation = value.simulation === undefined ? { formatVersion: 1, tick: 0, npcs: [] } : value.simulation;
       if (!simulation || simulation.formatVersion !== 1 || !Number.isSafeInteger(simulation.tick) || simulation.tick < 0) throw new Error('Estado de simulación no compatible.');
-      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs: npcCore.validateNpcs(simulation.npcs, map) } };
+      const npcs = npcCore.validateNpcs(simulation.npcs, map);
+      const player = globalThis.PlayerCore.validatePlayer(simulation.player, map, npcs);
+      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player } };
     }
     function replaceNpcs(world, npcs) {
       return validateWorld({ ...world, simulation: { ...world.simulation, npcs } });
@@ -290,6 +339,11 @@
     function advanceTick(world) {
       const valid = validateWorld(world);
       return { ...valid, simulation: npcCore.advance(valid, valid.simulation) };
+    }
+    function movePlayer(world, direction) {
+      const valid = validateWorld(world);
+      const result = globalThis.PlayerCore.move(valid, valid.simulation, direction);
+      return { world: { ...valid, simulation: result.simulation }, moved: result.moved, reason: result.reason };
     }
     function deserializeMap(text) {
       if (typeof text !== 'string' || text.length > 2_000_000) throw new Error('El archivo excede el límite de 2 MB.');
@@ -301,7 +355,7 @@
       TILE: terrain.TILE, validateMap: validateWorld,
       generateMap: options => validateWorld(terrain.generateMap(options)),
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
-      deserializeMap, advanceTick, replaceNpcs, addNpc
+      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer
     });
   })();
   </script>
@@ -357,6 +411,9 @@
       $('empty').hidden = Boolean(map) && $('view').value !== 'none';
       $('empty').textContent = map ? 'Representación oculta. La simulación continúa si está iniciada.' : 'El mundo comienza aquí.';
       for (const id of ['run', 'step', 'add-npc', 'apply-npcs', 'npc-json']) $(id).disabled = !map;
+      const player = map?.simulation.player;
+      $('player-position').textContent = player ? `Jugador · x: ${player.position.x}, y: ${player.position.y}` : 'Sin jugador: genera o carga un terreno con suelo libre.';
+      for (const direction of ['north', 'south', 'west', 'east']) $(`player-${direction}`).disabled = !player;
       $('tick-label').textContent = `Tick ${map?.simulation.tick ?? 0} · ${map?.simulation.npcs.length ?? 0} NPC`;
       $('npc-state').textContent = JSON.stringify(map?.simulation.npcs ?? [], null, 2);
       $('save').disabled = $('export').disabled = !map;
@@ -371,6 +428,7 @@
       if ($('view').value === 'text') {
         const symbols = map.tiles.map(tile => tile === core.TILE.FLOOR ? '.' : '#');
         for (const npc of visibleNpcs) symbols[npc.position.y * map.width + npc.position.x] = 'N';
+        if (player) symbols[player.position.y * map.width + player.position.x] = '@';
         const rows = [];
         for (let y = 0; y < map.height; y++) rows.push(symbols.slice(y * map.width, (y + 1) * map.width).join(''));
         $('text-map').textContent = rows.join('\n');
@@ -386,7 +444,11 @@
         });
         context.fillStyle = '#f3bd75';
         for (const npc of visibleNpcs) context.fillRect(npc.position.x * size + 2, npc.position.y * size + 2, size - 4, size - 4);
-        canvas.setAttribute('aria-label', `${map.name}, ${map.width} por ${map.height} celdas, ${floor} transitables. Vista de texto disponible.`);
+        if (player) {
+          context.fillStyle = '#70c9ff';
+          context.fillRect(player.position.x * size + 1, player.position.y * size + 1, size - 2, size - 2);
+        }
+        canvas.setAttribute('aria-label', `${map.name}, ${map.width} por ${map.height} celdas, ${floor} transitables.${player ? ` Jugador en ${player.position.x}, ${player.position.y}.` : ''} Vista de texto disponible.`);
       }
     }
     function renderSaved(selected = $('saved-maps').value) {
@@ -417,6 +479,35 @@
       persist();
       try { render(); }
       catch { message('La simulación continúa, pero no se pudo actualizar la representación.', true); }
+    }
+    function movePlayer(direction) {
+      if (!state.currentMap) return;
+      try {
+        const result = core.movePlayer(state.currentMap, direction);
+        if (!result.moved) {
+          const reasons = { terrain: 'Hay una pared o el límite del mapa.', npc: 'Un NPC ocupa esa celda.', 'no-player': 'No hay jugador en este terreno.' };
+          message(reasons[result.reason] ?? 'No puedes avanzar.');
+          return;
+        }
+        state.currentMap = result.world;
+        const saved = persist();
+        try { render(); }
+        catch { message('El jugador se movió, pero no se pudo actualizar la representación.', true); return; }
+        if (saved) message(`Jugador en x: ${result.world.simulation.player.position.x}, y: ${result.world.simulation.player.position.y}. Posición guardada.`);
+      } catch (error) { message(error.message, true); }
+    }
+    const movementKeys = new Map([['ArrowUp', 'north'], ['ArrowDown', 'south'], ['ArrowLeft', 'west'], ['ArrowRight', 'east'], ['w', 'north'], ['s', 'south'], ['a', 'west'], ['d', 'east']]);
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !state.currentMap?.simulation.player) return;
+      const target = event.target;
+      if (target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      const direction = movementKeys.get(event.key) ?? movementKeys.get(event.key?.toLowerCase());
+      if (!direction) return;
+      event.preventDefault();
+      movePlayer(direction);
+    });
+    for (const direction of ['north', 'south', 'west', 'east']) {
+      $(`player-${direction}`).addEventListener('click', () => { movePlayer(direction); $('viewport').focus(); });
     }
     $('step').addEventListener('click', () => {
       stopSimulation();
@@ -450,6 +541,7 @@
       try {
         const world = state.currentMap;
         const occupied = new Set(world.simulation.npcs.map(npc => npc.position.y * world.width + npc.position.x));
+        if (world.simulation.player) occupied.add(world.simulation.player.position.y * world.width + world.simulation.player.position.x);
         const index = world.tiles.findIndex((tile, index) => tile === core.TILE.FLOOR && !occupied.has(index));
         if (index < 0) throw new Error('No hay suelo libre para otro NPC.');
         const position = { x: index % world.width, y: Math.floor(index / world.width) };
@@ -507,7 +599,7 @@
         const url = URL.createObjectURL(new Blob([core.serializeMap(map)], { type: 'application/json' }));
         const link = document.createElement('a'); link.href = url; link.download = `terreno-${map.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
         document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-        message('Exportación solicitada. El JSON contiene el terreno, los NPC y su progreso de simulación.');
+        message('Exportación solicitada. El JSON contiene el terreno, el jugador, los NPC y su progreso de simulación.');
       } catch (error) { message(error.message, true); }
     });
     $('import').addEventListener('click', () => $('file').click());
