@@ -106,10 +106,18 @@
         <p class="muted"><small>Modo automático: un tick cada 500 ms mientras el navegador ejecuta la página. Al cargar, la simulación comienza en pausa.</small></p>
         <label class="toggle"><input id="show-npcs" type="checkbox" checked>Mostrar NPC en el mapa</label>
         <div class="actions"><button id="add-npc" type="button" disabled>Agregar NPC de ejemplo</button></div>
+        <h3 style="font-size:15px">Interacción por objetivo</h3>
+        <label>NPC<select id="objective-npc" disabled><option value="">Sin NPC</option></select></label>
+        <div class="actions">
+          <button id="objective-player" type="button" disabled>Fijar jugador como objetivo</button>
+          <button id="objective-clear" type="button" disabled>Liberar objetivo (null)</button>
+        </div>
+        <p id="objective-status" role="status">Agrega un NPC para probar la interacción.</p>
+        <p class="muted"><small>Solo su objetivo provoca la pausa al estar al lado (arriba, abajo, izquierda o derecha). La pausa se mantiene aunque se aleje, hasta liberar objective. Los demás encuentros no pausan el itinerario; las colisiones siguen vigentes. NPC en interacción: violeta.</small></p>
         <details>
           <summary>Editar arreglo NPC (JSON)</summary>
           <label>NPC del mundo activo<textarea id="npc-json" spellcheck="false" disabled>[]</textarea></label>
-          <p class="muted"><small>Acciones: moveTo con target {x,y}, y wait con ticks. Aplicar reemplaza el arreglo; si omites runtime, el itinerario comienza desde su primera acción. Las posiciones y destinos deben estar en suelo transitable. Editar pausa la simulación.</small></p>
+          <p class="muted"><small>Acciones: moveTo con target {x,y}, y wait con ticks. objective: null o {"type":"user","id":"player"}; también admite type "npc" u "object" con su id. Aplicar reemplaza el arreglo; si omites runtime, el itinerario comienza desde su primera acción. Las posiciones y destinos deben estar en suelo transitable. Editar pausa la simulación.</small></p>
           <button id="apply-npcs" type="button" disabled>Aplicar arreglo JSON</button>
         </details>
         <details><summary>Estado actual de los NPC</summary><pre id="npc-state">[]</pre></details>
@@ -192,13 +200,47 @@
   })();
   </script>
 
+  <!-- Referencias estables: el objetivo no contiene una copia de la entidad. -->
+  <script id="entities-core">
+  (() => {
+    'use strict';
+    function validateEntities(value, map, kind) {
+      const list = value === undefined ? [] : value;
+      if (!Array.isArray(list) || list.length > (kind === 'user' ? 100 : 500)) throw new Error(`Arreglo de entidades ${kind} inválido.`);
+      const ids = new Set();
+      return list.map(entity => {
+        if (!entity || typeof entity.id !== 'string' || !entity.id.trim() || entity.id.length > 128 || ids.has(entity.id)) throw new Error(`Identificador ${kind} inválido o duplicado.`);
+        ids.add(entity.id);
+        const name = entity.name === undefined ? entity.id : entity.name;
+        if (typeof name !== 'string' || !name.trim() || name.length > 128) throw new Error(`Nombre ${kind} inválido.`);
+        const p = entity.position;
+        if (!p || !Number.isInteger(p.x) || !Number.isInteger(p.y) || p.x < 0 || p.y < 0 || p.x >= map.width || p.y >= map.height || map.tiles[p.y * map.width + p.x] !== 'floor') throw new Error(`Posición ${kind} inválida.`);
+        return { id: entity.id, name: name.trim(), position: { x: p.x, y: p.y } };
+      });
+    }
+    function resolve(simulation, reference) {
+      if (!reference) return null;
+      if (reference.type === 'npc') return simulation.npcs.find(npc => npc.id === reference.id) ?? null;
+      if (reference.type === 'object') return (simulation.objects ?? []).find(object => object.id === reference.id) ?? null;
+      if (reference.type === 'user') return simulation.player?.id === reference.id ? simulation.player : (simulation.users ?? []).find(user => user.id === reference.id) ?? null;
+      return null;
+    }
+    globalThis.EntityCore = Object.freeze({ validateEntities, resolve });
+  })();
+  </script>
+
   <!-- Simulación de NPC: datos JSON y transiciones puras, sin reloj, DOM ni renderizado. -->
   <script id="npc-core">
   (() => {
     'use strict';
     const isFloor = (map, position) => Boolean(position) && Number.isInteger(position.x) && Number.isInteger(position.y) && position.x >= 0 && position.y >= 0 && position.x < map.width && position.y < map.height && map.tiles[position.y * map.width + position.x] === 'floor';
     const key = position => position.y + ':' + position.x;
-    const statuses = new Set(['ready', 'moving', 'waiting', 'blocked', 'finished', 'idle', 'disabled']);
+    const statuses = new Set(['ready', 'moving', 'waiting', 'blocked', 'finished', 'idle', 'disabled', 'interacting']);
+    function validateObjective(value, npcId) {
+      if (value === undefined || value === null) return null;
+      if (typeof value !== 'object' || Array.isArray(value) || !['npc', 'user', 'object'].includes(value.type) || typeof value.id !== 'string' || !value.id.trim() || value.id.length > 128 || (value.type === 'npc' && value.id === npcId)) throw new Error(`objective inválido para ${npcId}: usa null o {type: "npc" | "user" | "object", id: "..."}.`);
+      return { type: value.type, id: value.id };
+    }
     function validateNpcs(definitions, map) {
       if (!Array.isArray(definitions) || definitions.length > 100) throw new Error('npcs debe ser un arreglo de hasta 100 NPC.');
       const ids = new Set(), positions = new Set();
@@ -208,6 +250,7 @@
         if (typeof npc.name !== 'string' || !npc.name.trim() || npc.name.length > 80) throw new Error(`Nombre inválido para ${npc.id}.`);
         if (!isFloor(map, npc.position) || positions.has(key(npc.position))) throw new Error(`La posición de ${npc.id} debe estar en suelo libre y dentro del mapa.`);
         positions.add(key(npc.position));
+        const objective = validateObjective(npc.objective, npc.id);
         const enabled = npc.enabled ?? true, loop = npc.loop ?? true;
         if (typeof enabled !== 'boolean' || typeof loop !== 'boolean') throw new Error(`enabled y loop deben ser booleanos (${npc.id}).`);
         if (!Array.isArray(npc.itinerary) || npc.itinerary.length > 100) throw new Error(`itinerary debe ser un arreglo de hasta 100 acciones (${npc.id}).`);
@@ -218,9 +261,13 @@
         });
         const runtime = npc.runtime === undefined ? { actionIndex: 0, waitTicks: 0, status: 'ready' } : npc.runtime;
         if (!runtime || !Number.isInteger(runtime.actionIndex) || runtime.actionIndex < 0 || runtime.actionIndex > itinerary.length || (loop && itinerary.length > 0 && runtime.actionIndex === itinerary.length) || !Number.isSafeInteger(runtime.waitTicks) || runtime.waitTicks < 0 || !statuses.has(runtime.status)) throw new Error(`Progreso inválido para ${npc.id}.`);
+        const paused = runtime.interactionPaused === undefined ? runtime.status === 'interacting' : runtime.interactionPaused;
+        if (typeof paused !== 'boolean') throw new Error(`Indicador de interacción inválido para ${npc.id}.`);
+        const interactionPaused = objective !== null && paused;
+        const status = !interactionPaused && runtime.status === 'interacting' ? 'ready' : runtime.status;
         const action = itinerary[runtime.actionIndex];
         if (runtime.waitTicks !== 0 && (action?.type !== 'wait' || runtime.waitTicks >= action.ticks)) throw new Error(`Contador de espera inválido para ${npc.id}.`);
-        return { id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status: runtime.status } };
+        return { id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, objective, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status, interactionPaused } };
       });
     }
     function nextStep(map, start, target, occupied) {
@@ -271,9 +318,23 @@
       const npcs = simulation.npcs.map(npc => ({ ...npc, position: { ...npc.position }, runtime: { ...npc.runtime } }));
       const occupied = new Set(npcs.map(npc => key(npc.position)));
       if (simulation.player) occupied.add(key(simulation.player.position));
+      for (const user of simulation.users ?? []) occupied.add(key(user.position));
+      const current = { ...simulation, npcs };
+      function checkInteraction(npc) {
+        if (npc.objective === null) { npc.runtime.interactionPaused = false; return; }
+        const target = globalThis.EntityCore.resolve(current, npc.objective);
+        const adjacent = target && Math.abs(target.position.x - npc.position.x) + Math.abs(target.position.y - npc.position.y) === 1;
+        if (npc.runtime.interactionPaused || adjacent) {
+          npc.runtime.interactionPaused = true;
+          npc.runtime.status = 'interacting';
+        }
+      }
+      // Check all starting positions before anyone moves, so encounters are order independent.
+      for (const npc of npcs) if (npc.enabled) checkInteraction(npc);
       // Stable array order determines priority when two NPC request the same cell.
       for (const npc of npcs) {
         if (!npc.enabled) { npc.runtime.status = 'disabled'; continue; }
+        if (npc.runtime.interactionPaused) { npc.runtime.status = 'interacting'; continue; }
         if (!npc.itinerary.length) { npc.runtime.status = 'idle'; continue; }
         const action = npc.itinerary[npc.runtime.actionIndex];
         if (!action) { npc.runtime.status = 'finished'; continue; }
@@ -281,6 +342,8 @@
         handlers[action.type](npc, action, map, occupied);
         occupied.add(key(npc.position));
       }
+      // Also latch encounters created by movement during this tick.
+      for (const npc of npcs) if (npc.enabled) checkInteraction(npc);
       return { ...simulation, formatVersion: 1, tick: simulation.tick + 1, npcs };
     }
     globalThis.NpcCore = Object.freeze({ validateNpcs, advance, isFloor });
@@ -312,6 +375,7 @@
       const target = { x: player.position.x + delta.x, y: player.position.y + delta.y };
       if (!globalThis.NpcCore.isFloor(map, target)) return { simulation, moved: false, reason: 'terrain' };
       if (simulation.npcs.some(npc => samePosition(npc.position, target))) return { simulation, moved: false, reason: 'npc' };
+      if ((simulation.users ?? []).some(user => samePosition(user.position, target))) return { simulation, moved: false, reason: 'user' };
       return { simulation: { ...simulation, player: { ...player, position: target } }, moved: true, reason: null };
     }
     globalThis.PlayerCore = Object.freeze({ validatePlayer, move });
@@ -329,13 +393,27 @@
       const simulation = value.simulation === undefined ? { formatVersion: 1, tick: 0, npcs: [] } : value.simulation;
       if (!simulation || simulation.formatVersion !== 1 || !Number.isSafeInteger(simulation.tick) || simulation.tick < 0) throw new Error('Estado de simulación no compatible.');
       const npcs = npcCore.validateNpcs(simulation.npcs, map);
-      const player = globalThis.PlayerCore.validatePlayer(simulation.player, map, npcs);
-      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player } };
+      const users = globalThis.EntityCore.validateEntities(simulation.users, map, 'user');
+      const objects = globalThis.EntityCore.validateEntities(simulation.objects, map, 'object');
+      const positions = new Set(npcs.map(npc => `${npc.position.x}:${npc.position.y}`));
+      for (const user of users) {
+        const key = `${user.position.x}:${user.position.y}`;
+        if (positions.has(key)) throw new Error('Los usuarios y NPC deben ocupar celdas diferentes.');
+        positions.add(key);
+      }
+      const player = globalThis.PlayerCore.validatePlayer(simulation.player, map, [...npcs, ...users]);
+      if (player && users.some(user => user.id === player.id)) throw new Error('Identificador de usuario local duplicado.');
+      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player, users, objects } };
     }
     function replaceNpcs(world, npcs) {
       return validateWorld({ ...world, simulation: { ...world.simulation, npcs } });
     }
     function addNpc(world, npc) { return replaceNpcs(world, [...world.simulation.npcs, npc]); }
+    function setNpcObjective(world, npcId, objective) {
+      const valid = validateWorld(world);
+      if (!valid.simulation.npcs.some(npc => npc.id === npcId)) throw new Error('NPC no encontrado.');
+      return replaceNpcs(valid, valid.simulation.npcs.map(npc => npc.id === npcId ? { ...npc, objective } : npc));
+    }
     function advanceTick(world) {
       const valid = validateWorld(world);
       return { ...valid, simulation: npcCore.advance(valid, valid.simulation) };
@@ -355,7 +433,7 @@
       TILE: terrain.TILE, validateMap: validateWorld,
       generateMap: options => validateWorld(terrain.generateMap(options)),
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
-      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer
+      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective
     });
   })();
   </script>
@@ -399,6 +477,38 @@
     let repository = null;
     let timer = null;
     let editorDirty = false;
+    let objectiveOptionsSignature = '';
+    function renderObjectives(map) {
+      const npcs = map?.simulation.npcs ?? [];
+      const signature = JSON.stringify(npcs.map(npc => [npc.id, npc.name]));
+      if (signature !== objectiveOptionsSignature) {
+        const selected = $('objective-npc').value;
+        $('objective-npc').replaceChildren();
+        if (!npcs.length) $('objective-npc').add(new Option('Sin NPC', ''));
+        for (const npc of npcs) $('objective-npc').add(new Option(npc.name, npc.id));
+        $('objective-npc').value = npcs.some(npc => npc.id === selected) ? selected : (npcs[0]?.id ?? '');
+        objectiveOptionsSignature = signature;
+      }
+      const npc = npcs.find(npc => npc.id === $('objective-npc').value);
+      $('objective-npc').disabled = !npcs.length;
+      $('objective-player').disabled = !npc || !map?.simulation.player;
+      $('objective-clear').disabled = !npc || npc.objective === null;
+      $('objective-status').textContent = npc ? `Objetivo: ${npc.objective ? `${npc.objective.type}:${npc.objective.id}` : 'null'} · ${npc.runtime.interactionPaused ? 'En interacción: itinerario pausado hasta liberar el objetivo.' : `Estado: ${npc.runtime.status}`}` : 'Agrega un NPC para probar la interacción.';
+    }
+    function changeObjective(objective) {
+      try {
+        state.currentMap = core.setNpcObjective(state.currentMap, $('objective-npc').value, objective);
+        if (!editorDirty) syncEditor();
+        render();
+        if (persist()) message(objective === null ? 'Objetivo liberado. El NPC retomará su itinerario en el siguiente tick.' : 'Objetivo asignado. Al quedar junto a él, el NPC pausará su itinerario.');
+      } catch (error) { message(error.message, true); }
+    }
+    $('objective-npc').addEventListener('change', () => renderObjectives(state.currentMap));
+    $('objective-player').addEventListener('click', () => {
+      if (state.currentMap?.simulation.player) changeObjective({ type: 'user', id: state.currentMap.simulation.player.id });
+    });
+    $('objective-clear').addEventListener('click', () => changeObjective(null));
+
     const message = (text, error = false) => { $('status').textContent = text; $('status').classList.toggle('error', error); };
     const identifier = () => globalThis.crypto?.randomUUID?.() ?? `map-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     function persist() {
@@ -416,6 +526,7 @@
       for (const direction of ['north', 'south', 'west', 'east']) $(`player-${direction}`).disabled = !player;
       $('tick-label').textContent = `Tick ${map?.simulation.tick ?? 0} · ${map?.simulation.npcs.length ?? 0} NPC`;
       $('npc-state').textContent = JSON.stringify(map?.simulation.npcs ?? [], null, 2);
+      renderObjectives(map);
       $('save').disabled = $('export').disabled = !map;
       $('map').hidden = !map || $('view').value !== 'tiles';
       $('text-map').hidden = !map || $('view').value !== 'text';
@@ -443,7 +554,10 @@
           context.fillRect(index % map.width * size, Math.floor(index / map.width) * size, size - 1, size - 1);
         });
         context.fillStyle = '#f3bd75';
-        for (const npc of visibleNpcs) context.fillRect(npc.position.x * size + 2, npc.position.y * size + 2, size - 4, size - 4);
+        for (const npc of visibleNpcs) {
+          context.fillStyle = npc.runtime.interactionPaused ? '#c5a3ff' : '#f3bd75';
+          context.fillRect(npc.position.x * size + 2, npc.position.y * size + 2, size - 4, size - 4);
+        }
         if (player) {
           context.fillStyle = '#70c9ff';
           context.fillRect(player.position.x * size + 1, player.position.y * size + 1, size - 2, size - 2);
@@ -485,7 +599,7 @@
       try {
         const result = core.movePlayer(state.currentMap, direction);
         if (!result.moved) {
-          const reasons = { terrain: 'Hay una pared o el límite del mapa.', npc: 'Un NPC ocupa esa celda.', 'no-player': 'No hay jugador en este terreno.' };
+          const reasons = { terrain: 'Hay una pared o el límite del mapa.', npc: 'Un NPC ocupa esa celda.', user: 'Un usuario ocupa esa celda.', 'no-player': 'No hay jugador en este terreno.' };
           message(reasons[result.reason] ?? 'No puedes avanzar.');
           return;
         }
@@ -542,6 +656,7 @@
         const world = state.currentMap;
         const occupied = new Set(world.simulation.npcs.map(npc => npc.position.y * world.width + npc.position.x));
         if (world.simulation.player) occupied.add(world.simulation.player.position.y * world.width + world.simulation.player.position.x);
+        for (const user of world.simulation.users) occupied.add(user.position.y * world.width + user.position.x);
         const index = world.tiles.findIndex((tile, index) => tile === core.TILE.FLOOR && !occupied.has(index));
         if (index < 0) throw new Error('No hay suelo libre para otro NPC.');
         const position = { x: index % world.width, y: Math.floor(index / world.width) };
@@ -556,7 +671,7 @@
           }
         }
         const target = pending.at(-1);
-        const npc = { id: identifier(), name: `NPC ${world.simulation.npcs.length + 1}`, enabled: true, position, loop: true,
+        const npc = { id: identifier(), name: `NPC ${world.simulation.npcs.length + 1}`, enabled: true, position, objective: null, loop: true,
           itinerary: [{ type: 'moveTo', target }, { type: 'wait', ticks: 3 }, { type: 'moveTo', target: { ...position } }, { type: 'wait', ticks: 2 }] };
         state.currentMap = core.addNpc(world, npc);
         syncEditor(); render();
