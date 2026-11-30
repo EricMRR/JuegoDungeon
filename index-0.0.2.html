@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Juego — 0.0.2</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; background: #10151b; color: #dde5ec; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header, main, footer { max-width: 1240px; margin: auto; padding: 24px; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; border-bottom: 1px solid #2c3641; }
+    h1 { font-size: 24px; margin: 0; } h2 { font-size: 17px; margin: 0 0 16px; }
+    small, .muted { color: #9aabb9; } h1 small { font-size: 13px; font-weight: 400; }
+    main { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; }
+    section { background: #171f28; border: 1px solid #2c3641; border-radius: 10px; padding: 20px; margin-bottom: 18px; }
+    label { display: block; margin-bottom: 14px; font-size: 13px; }
+    input, select, button, textarea { font: inherit; color: inherit; background: #10171f; border: 1px solid #425263; border-radius: 5px; padding: 9px 11px; }
+    input, select { display: block; width: 100%; margin-top: 5px; }
+    button { cursor: pointer; } button:hover { border-color: #8cbdac; background: #24352f; }
+    button:disabled { cursor: default; opacity: .4; } :focus-visible { outline: 2px solid #8cdbb5; outline-offset: 3px; }
+    .primary { background: #a4dfba; border-color: #a4dfba; color: #14231a; font-weight: 600; width: 100%; }
+    .primary:hover { background: #c0f0d1; } .row { display: flex; gap: 10px; } .row > * { flex: 1; min-width: 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+    .viewbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    .viewbar label { margin: 0; } .viewbar select { display: inline-block; width: auto; margin: 0 0 0 8px; }
+    #map-title { margin-bottom: 4px; } #map-meta { margin: 0; font-size: 13px; }
+    .viewport { background: #0b1016; overflow: auto; padding: 12px; border: 1px solid #2c3641; border-radius: 6px; min-height: 260px; margin-top: 20px; }
+    canvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+    pre { font: 12px/1 monospace; white-space: pre; margin: 0; color: #a4dfba; }
+    textarea { display: block; width: 100%; min-height: 250px; margin-top: 8px; font: 12px/1.5 monospace; resize: vertical; }
+    .toggle input { display: inline; width: auto; margin-right: 8px; }
+    #npc-state { font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+    .simulation-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    #tick-label { color: #a4dfba; font-variant-numeric: tabular-nums; }
+    [hidden] { display: none !important; } #status { border-left: 3px solid #a4dfba; padding: 10px 14px; background: #1d2e29; }
+    #status.error { border-color: #f5aa9b; background: #382621; } footer { padding-top: 0; font-size: 13px; }
+    .legend { font-size: 12px; margin: 14px 0 0; color: #9aabb9; } .legend span { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; } header { align-items: center; } .viewbar { flex-wrap: wrap; } }
+  </style>
+</head>
+<body>
+  <header><h1>Juego <small>0.0.2</small></h1><span class="muted">Explorador de terrenos</span></header>
+  <main id="app">
+    <aside>
+      <section>
+        <h2>Nuevo terreno</h2>
+        <form id="generate-form">
+          <label>Nombre<input id="name" maxlength="80" value="Terreno 01" required></label>
+          <label>Semilla<input id="seed" maxlength="128" placeholder="Vacía para una semilla aleatoria"></label>
+          <button id="random-seed" type="button" style="margin-bottom:14px" disabled>Nueva semilla</button>
+          <div class="row">
+            <label>Ancho<input id="width" type="number" min="24" max="120" value="64" required></label>
+            <label>Alto<input id="height" type="number" min="18" max="80" value="40" required></label>
+          </div>
+          <button id="generate" class="primary" type="submit" disabled>Generar terreno</button>
+        </form>
+        <p class="muted"><small>Salas y pasillos conectados. La misma semilla y dimensiones producen el mismo terreno.</small></p>
+      </section>
+      <section>
+        <h2>Terrenos guardados</h2>
+        <label>Seleccionar terreno<select id="saved-maps"><option value="">Sin terrenos guardados</option></select></label>
+        <button id="load" type="button" disabled>Cargar seleccionado</button>
+        <div class="actions"><button id="import" type="button" disabled>Importar JSON</button></div>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <p class="muted"><small>Los mapas guardados quedan en este navegador. Exporta un JSON para conservarlos fuera de él o trasladarlos.</small></p>
+      </section>
+    </aside>
+    <div>
+      <section>
+        <div class="viewbar">
+          <div><h2 id="map-title">Sin terreno</h2><p id="map-meta" class="muted">Genera uno o importa un archivo JSON.</p></div>
+          <label>Vista<select id="view" disabled><option value="tiles">Superior</option><option value="text">Texto</option><option value="none">Sin representación</option></select></label>
+        </div>
+        <div class="viewport">
+          <canvas id="map" role="img" aria-label="Mapa del terreno" hidden></canvas>
+          <pre id="text-map" aria-label="Mapa del terreno en texto" hidden></pre>
+          <p id="empty" class="muted">El mundo comienza aquí.</p>
+        </div>
+        <p class="legend"><span style="background:#f3bd75"></span>NPC (N) &nbsp; <span style="background:#263342"></span>Roca (#) &nbsp; <span style="background:#a4bca7"></span>Suelo transitable (.)</p>
+        <div class="actions"><button id="save" type="button" disabled>Guardar terreno</button><button id="export" type="button" disabled>Exportar JSON</button></div>
+      </section>
+      <section>
+        <h2>NPC y simulación</h2>
+        <p class="muted"><small>Cada tick procesa el arreglo completo. Los NPC avanzan una celda por tick, esperan o reintentan si están bloqueados. No hay avance mientras el archivo está cerrado.</small></p>
+        <div class="simulation-toolbar">
+          <button id="run" type="button" disabled>Iniciar</button>
+          <button id="step" type="button" disabled>Avanzar un tick</button>
+          <span id="tick-label">Tick 0 · 0 NPC</span>
+        </div>
+        <p class="muted"><small>Modo automático: un tick cada 500 ms mientras el navegador ejecuta la página. Al cargar, la simulación comienza en pausa.</small></p>
+        <label class="toggle"><input id="show-npcs" type="checkbox" checked>Mostrar NPC en el mapa</label>
+        <div class="actions"><button id="add-npc" type="button" disabled>Agregar NPC de ejemplo</button></div>
+        <details>
+          <summary>Editar arreglo NPC (JSON)</summary>
+          <label>NPC del mundo activo<textarea id="npc-json" spellcheck="false" disabled>[]</textarea></label>
+          <p class="muted"><small>Acciones: moveTo con target {x,y}, y wait con ticks. Aplicar reemplaza el arreglo; si omites runtime, el itinerario comienza desde su primera acción. Las posiciones y destinos deben estar en suelo transitable. Editar pausa la simulación.</small></p>
+          <button id="apply-npcs" type="button" disabled>Aplicar arreglo JSON</button>
+        </details>
+        <details><summary>Estado actual de los NPC</summary><pre id="npc-state">[]</pre></details>
+      </section>
+      <p id="status" role="status" aria-live="polite">JavaScript todavía no se ha iniciado. Si este aviso permanece en la vista previa de ChatGPT, descarga el archivo y ábrelo directamente en Firefox, Chrome o Edge para utilizar los controles.</p>
+      <noscript><p>Esta vista no ejecuta JavaScript. Descarga este HTML y ábrelo en un navegador con JavaScript habilitado para generar, guardar y cargar terrenos.</p></noscript>
+    </div>
+  </main>
+  <footer class="muted">El terreno se conserva como datos, independientemente de la vista elegida. El último mundo activo y sus NPC se restauran al volver a abrir, con la simulación en pausa.</footer>
+
+  <!-- Dominio puro: sin DOM, almacenamiento, símbolos, colores ni coordenadas de pantalla.
+       Puede ejecutarse sin navegador. Toda posición está expresada en celdas del mundo. -->
+  <script id="terrain-core">
+  (() => {
+    'use strict';
+    const FORMAT_VERSION = 1;
+    const TILE = Object.freeze({ ROCK: 'rock', FLOOR: 'floor' });
+    function validateMap(value) {
+      const fail = message => { throw new Error(message); };
+      if (!value || value.formatVersion !== FORMAT_VERSION) fail('Formato de mapa no compatible (se requiere versión 1).');
+      const { id, name, seed, width, height, tiles, createdAt, generator } = value;
+      if (typeof id !== 'string' || !id.trim() || id.length > 128) fail('Identificador de mapa inválido.');
+      if (typeof name !== 'string' || !name.trim() || name.length > 80) fail('El nombre debe tener entre 1 y 80 caracteres.');
+      if (typeof seed !== 'string' || seed.length > 128) fail('Semilla inválida.');
+      if (!Number.isInteger(width) || width < 24 || width > 120 || !Number.isInteger(height) || height < 18 || height > 80) fail('Dimensiones válidas: ancho 24–120 y alto 18–80.');
+      if (!Array.isArray(tiles) || tiles.length !== width * height || !tiles.every(tile => tile === TILE.ROCK || tile === TILE.FLOOR)) fail('Las celdas deben ser rock o floor y coincidir con las dimensiones.');
+      if (typeof createdAt !== 'string' || !Number.isFinite(Date.parse(createdAt))) fail('Fecha de creación inválida.');
+      if (typeof generator !== 'string' || !generator.length || generator.length > 80) fail('Generador inválido.');
+      // Return only domain fields; never persist presentation-specific or unknown fields.
+      return { formatVersion: FORMAT_VERSION, id, name: name.trim(), seed, generator, createdAt, width, height, tiles: [...tiles] };
+    }
+    function seededRandom(seed) {
+      let state = 2166136261;
+      for (let i = 0; i < seed.length; i++) state = Math.imul(state ^ seed.charCodeAt(i), 16777619) >>> 0;
+      return () => {
+        state = (state + 0x6D2B79F5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ t >>> 15, t | 1);
+        t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+    function generateMap({ id, name, seed, width, height, createdAt }) {
+      // Validate bounds before allocating the terrain.
+      if (!Number.isInteger(width) || width < 24 || width > 120 || !Number.isInteger(height) || height < 18 || height > 80) throw new Error('Dimensiones válidas: ancho 24–120 y alto 18–80.');
+      if (typeof seed !== 'string' || seed.length > 128) throw new Error('Semilla inválida.');
+      const random = seededRandom(seed);
+      const integer = (min, max) => min + Math.floor(random() * (max - min + 1));
+      const tiles = Array(width * height).fill(TILE.ROCK);
+      const rooms = [];
+      const carve = (x, y) => { tiles[y * width + x] = TILE.FLOOR; };
+      const target = Math.max(4, Math.floor(width * height / 110));
+      for (let attempt = 0; attempt < target * 40 && rooms.length < target; attempt++) {
+        const room = { w: integer(4, 10), h: integer(4, 8) };
+        room.x = integer(1, width - room.w - 1);
+        room.y = integer(1, height - room.h - 1);
+        if (rooms.some(r => room.x <= r.x + r.w && room.x + room.w >= r.x && room.y <= r.y + r.h && room.y + room.h >= r.y)) continue;
+        for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) carve(x, y);
+        room.cx = room.x + Math.floor(room.w / 2);
+        room.cy = room.y + Math.floor(room.h / 2);
+        const previous = rooms.at(-1);
+        if (previous) {
+          let x = previous.cx, y = previous.cy;
+          const horizontal = () => { while (x !== room.cx) { x += Math.sign(room.cx - x); carve(x, y); } };
+          const vertical = () => { while (y !== room.cy) { y += Math.sign(room.cy - y); carve(x, y); } };
+          if (random() < 0.5) { horizontal(); vertical(); } else { vertical(); horizontal(); }
+        }
+        rooms.push(room);
+      }
+      return validateMap({ formatVersion: FORMAT_VERSION, id, name, seed, generator: 'rooms-v1', createdAt, width, height, tiles });
+    }
+    const serializeMap = map => JSON.stringify(validateMap(map), null, 2);
+    const deserializeMap = text => {
+      if (typeof text !== 'string' || text.length > 2_000_000) throw new Error('El archivo excede el límite de 2 MB.');
+      let value;
+      try { value = JSON.parse(text); } catch { throw new Error('El archivo no contiene JSON válido.'); }
+      return validateMap(value);
+    };
+    globalThis.TerrainCore = Object.freeze({ FORMAT_VERSION, TILE, generateMap, validateMap, serializeMap, deserializeMap });
+  })();
+  </script>
+
+  <!-- Simulación de NPC: datos JSON y transiciones puras, sin reloj, DOM ni renderizado. -->
+  <script id="npc-core">
+  (() => {
+    'use strict';
+    const isFloor = (map, position) => Boolean(position) && Number.isInteger(position.x) && Number.isInteger(position.y) && position.x >= 0 && position.y >= 0 && position.x < map.width && position.y < map.height && map.tiles[position.y * map.width + position.x] === 'floor';
+    const key = position => position.y + ':' + position.x;
+    const statuses = new Set(['ready', 'moving', 'waiting', 'blocked', 'finished', 'idle', 'disabled']);
+    function validateNpcs(definitions, map) {
+      if (!Array.isArray(definitions) || definitions.length > 100) throw new Error('npcs debe ser un arreglo de hasta 100 NPC.');
+      const ids = new Set(), positions = new Set();
+      return definitions.map(npc => {
+        if (!npc || typeof npc.id !== 'string' || !npc.id.trim() || npc.id.length > 128 || ids.has(npc.id)) throw new Error('Cada NPC necesita un id único de 1 a 128 caracteres.');
+        ids.add(npc.id);
+        if (typeof npc.name !== 'string' || !npc.name.trim() || npc.name.length > 80) throw new Error(`Nombre inválido para ${npc.id}.`);
+        if (!isFloor(map, npc.position) || positions.has(key(npc.position))) throw new Error(`La posición de ${npc.id} debe estar en suelo libre y dentro del mapa.`);
+        positions.add(key(npc.position));
+        const enabled = npc.enabled ?? true, loop = npc.loop ?? true;
+        if (typeof enabled !== 'boolean' || typeof loop !== 'boolean') throw new Error(`enabled y loop deben ser booleanos (${npc.id}).`);
+        if (!Array.isArray(npc.itinerary) || npc.itinerary.length > 100) throw new Error(`itinerary debe ser un arreglo de hasta 100 acciones (${npc.id}).`);
+        const itinerary = npc.itinerary.map(action => {
+          if (action?.type === 'moveTo' && isFloor(map, action.target)) return { type: 'moveTo', target: { x: action.target.x, y: action.target.y } };
+          if (action?.type === 'wait' && Number.isSafeInteger(action.ticks) && action.ticks >= 1 && action.ticks <= 1_000_000) return { type: 'wait', ticks: action.ticks };
+          throw new Error(`Acción inválida en ${npc.id}: usa moveTo con target transitable o wait con ticks entre 1 y 1000000.`);
+        });
+        const runtime = npc.runtime === undefined ? { actionIndex: 0, waitTicks: 0, status: 'ready' } : npc.runtime;
+        if (!runtime || !Number.isInteger(runtime.actionIndex) || runtime.actionIndex < 0 || runtime.actionIndex > itinerary.length || (loop && itinerary.length > 0 && runtime.actionIndex === itinerary.length) || !Number.isSafeInteger(runtime.waitTicks) || runtime.waitTicks < 0 || !statuses.has(runtime.status)) throw new Error(`Progreso inválido para ${npc.id}.`);
+        const action = itinerary[runtime.actionIndex];
+        if (runtime.waitTicks !== 0 && (action?.type !== 'wait' || runtime.waitTicks >= action.ticks)) throw new Error(`Contador de espera inválido para ${npc.id}.`);
+        return { id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status: runtime.status } };
+      });
+    }
+    function nextStep(map, start, target, occupied) {
+      if (occupied.has(key(target))) return null;
+      const startIndex = start.y * map.width + start.x, goal = target.y * map.width + target.x;
+      const parents = new Int32Array(map.width * map.height).fill(-1);
+      const queue = [startIndex]; parents[startIndex] = startIndex;
+      for (let cursor = 0; cursor < queue.length; cursor++) {
+        const index = queue[cursor];
+        if (index === goal) break;
+        const x = index % map.width, y = Math.floor(index / map.width);
+        for (const position of [{ x: x + 1, y }, { x, y: y + 1 }, { x: x - 1, y }, { x, y: y - 1 }]) {
+          if (!isFloor(map, position) || occupied.has(key(position))) continue;
+          const next = position.y * map.width + position.x;
+          if (parents[next] !== -1) continue;
+          parents[next] = index; queue.push(next);
+        }
+      }
+      if (parents[goal] === -1) return null;
+      let step = goal;
+      while (parents[step] !== startIndex && step !== startIndex) step = parents[step];
+      return { x: step % map.width, y: Math.floor(step / map.width) };
+    }
+    function complete(npc) {
+      npc.runtime.actionIndex++;
+      npc.runtime.waitTicks = 0;
+      if (npc.runtime.actionIndex >= npc.itinerary.length) {
+        if (npc.loop) { npc.runtime.actionIndex = 0; npc.runtime.status = 'ready'; }
+        else npc.runtime.status = 'finished';
+      } else npc.runtime.status = 'ready';
+    }
+    // Action executors live in code. JSON only declares data; it never contains executable code.
+    const handlers = Object.freeze({
+      wait(npc, action) {
+        npc.runtime.status = 'waiting';
+        if (++npc.runtime.waitTicks >= action.ticks) complete(npc);
+      },
+      moveTo(npc, action, map, occupied) {
+        if (key(npc.position) === key(action.target)) { complete(npc); return; }
+        const step = nextStep(map, npc.position, action.target, occupied);
+        if (!step) { npc.runtime.status = 'blocked'; return; }
+        npc.position = step; npc.runtime.status = 'moving';
+        if (key(step) === key(action.target)) complete(npc);
+      }
+    });
+    function advance(map, simulation) {
+      if (!Number.isSafeInteger(simulation.tick) || simulation.tick >= Number.MAX_SAFE_INTEGER) throw new Error('El contador de ticks alcanzó su límite.');
+      const npcs = simulation.npcs.map(npc => ({ ...npc, position: { ...npc.position }, runtime: { ...npc.runtime } }));
+      const occupied = new Set(npcs.map(npc => key(npc.position)));
+      // Stable array order determines priority when two NPC request the same cell.
+      for (const npc of npcs) {
+        if (!npc.enabled) { npc.runtime.status = 'disabled'; continue; }
+        if (!npc.itinerary.length) { npc.runtime.status = 'idle'; continue; }
+        const action = npc.itinerary[npc.runtime.actionIndex];
+        if (!action) { npc.runtime.status = 'finished'; continue; }
+        occupied.delete(key(npc.position));
+        handlers[action.type](npc, action, map, occupied);
+        occupied.add(key(npc.position));
+      }
+      return { formatVersion: 1, tick: simulation.tick + 1, npcs };
+    }
+    globalThis.NpcCore = Object.freeze({ validateNpcs, advance, isFloor });
+  })();
+  </script>
+
+  <!-- Composición del mundo: terreno + simulación. Los JSON de terreno anteriores
+       se migran a una simulación vacía en tick 0 sin modificar sus celdas. -->
+  <script id="world-core">
+  (() => {
+    'use strict';
+    const terrain = globalThis.TerrainCore, npcCore = globalThis.NpcCore;
+    function validateWorld(value) {
+      const map = terrain.validateMap(value);
+      const simulation = value.simulation === undefined ? { formatVersion: 1, tick: 0, npcs: [] } : value.simulation;
+      if (!simulation || simulation.formatVersion !== 1 || !Number.isSafeInteger(simulation.tick) || simulation.tick < 0) throw new Error('Estado de simulación no compatible.');
+      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs: npcCore.validateNpcs(simulation.npcs, map) } };
+    }
+    function replaceNpcs(world, npcs) {
+      return validateWorld({ ...world, simulation: { ...world.simulation, npcs } });
+    }
+    function addNpc(world, npc) { return replaceNpcs(world, [...world.simulation.npcs, npc]); }
+    function advanceTick(world) {
+      const valid = validateWorld(world);
+      return { ...valid, simulation: npcCore.advance(valid, valid.simulation) };
+    }
+    function deserializeMap(text) {
+      if (typeof text !== 'string' || text.length > 2_000_000) throw new Error('El archivo excede el límite de 2 MB.');
+      let value;
+      try { value = JSON.parse(text); } catch { throw new Error('El archivo no contiene JSON válido.'); }
+      return validateWorld(value);
+    }
+    globalThis.WorldCore = Object.freeze({
+      TILE: terrain.TILE, validateMap: validateWorld,
+      generateMap: options => validateWorld(terrain.generateMap(options)),
+      serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
+      deserializeMap, advanceTick, replaceNpcs, addNpc
+    });
+  })();
+  </script>
+
+  <!-- Adaptador de persistencia: recibe una interfaz getItem/setItem, sin conocer la vista.
+       El documento guarda el mapa completo, no solo la semilla: futuras versiones del
+       generador no deben modificar un terreno ya guardado. -->
+  <script id="terrain-persistence">
+  (() => {
+    'use strict';
+    const STORAGE_KEY = 'juego.terrain.v1';
+    const validateMap = globalThis.WorldCore.validateMap;
+    function validateState(state) {
+      if (!state || state.formatVersion !== 1 || !Array.isArray(state.maps) || state.maps.length > 50) throw new Error('El archivo de guardado tiene un formato no compatible.');
+      const maps = state.maps.map(validateMap);
+      if (new Set(maps.map(map => map.id)).size !== maps.length) throw new Error('El guardado contiene identificadores duplicados.');
+      return { formatVersion: 1, currentMap: state.currentMap === null ? null : validateMap(state.currentMap), maps };
+    }
+    class TerrainRepository {
+      constructor(storage) { this.storage = storage; }
+      load() {
+        const text = this.storage.getItem(STORAGE_KEY);
+        return text === null ? { formatVersion: 1, currentMap: null, maps: [] } : validateState(JSON.parse(text));
+      }
+      save(state) {
+        const valid = validateState(state);
+        this.storage.setItem(STORAGE_KEY, JSON.stringify(valid));
+      }
+    }
+    globalThis.TerrainPersistence = Object.freeze({ TerrainRepository, STORAGE_KEY });
+  })();
+  </script>
+
+  <!-- Presentación y coordinación. Solo aquí existen navegador, canvas y símbolos. -->
+  <script id="terrain-ui">
+  (() => {
+    'use strict';
+    const core = globalThis.WorldCore;
+    const $ = id => document.getElementById(id);
+    let state = { formatVersion: 1, currentMap: null, maps: [] };
+    let repository = null;
+    let timer = null;
+    let editorDirty = false;
+    const message = (text, error = false) => { $('status').textContent = text; $('status').classList.toggle('error', error); };
+    const identifier = () => globalThis.crypto?.randomUUID?.() ?? `map-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    function persist() {
+      if (!repository) { message('El guardado del navegador no está disponible. Exporta el terreno como JSON para conservarlo.', true); return false; }
+      try { repository.save(state); return true; }
+      catch { message('No se pudo guardar: el almacenamiento está bloqueado o lleno. Exporta el terreno como JSON.', true); return false; }
+    }
+    function render() {
+      const map = state.currentMap;
+      $('empty').hidden = Boolean(map) && $('view').value !== 'none';
+      $('empty').textContent = map ? 'Representación oculta. La simulación continúa si está iniciada.' : 'El mundo comienza aquí.';
+      for (const id of ['run', 'step', 'add-npc', 'apply-npcs', 'npc-json']) $(id).disabled = !map;
+      $('tick-label').textContent = `Tick ${map?.simulation.tick ?? 0} · ${map?.simulation.npcs.length ?? 0} NPC`;
+      $('npc-state').textContent = JSON.stringify(map?.simulation.npcs ?? [], null, 2);
+      $('save').disabled = $('export').disabled = !map;
+      $('map').hidden = !map || $('view').value !== 'tiles';
+      $('text-map').hidden = !map || $('view').value !== 'text';
+      if (!map) return;
+      $('map-title').textContent = map.name;
+      const floor = map.tiles.filter(tile => tile === core.TILE.FLOOR).length;
+      $('map-meta').textContent = `${map.width} × ${map.height} · ${floor} celdas transitables · Semilla: ${map.seed || '(sin semilla)'}`;
+      if ($('view').value === 'none') return;
+      const visibleNpcs = $('show-npcs').checked ? map.simulation.npcs : [];
+      if ($('view').value === 'text') {
+        const symbols = map.tiles.map(tile => tile === core.TILE.FLOOR ? '.' : '#');
+        for (const npc of visibleNpcs) symbols[npc.position.y * map.width + npc.position.x] = 'N';
+        const rows = [];
+        for (let y = 0; y < map.height; y++) rows.push(symbols.slice(y * map.width, (y + 1) * map.width).join(''));
+        $('text-map').textContent = rows.join('\n');
+      } else {
+        const canvas = $('map');
+        const size = 10;
+        canvas.width = map.width * size; canvas.height = map.height * size;
+        const context = canvas.getContext('2d');
+        if (!context) { $('view').value = 'text'; render(); return; }
+        map.tiles.forEach((tile, index) => {
+          context.fillStyle = tile === core.TILE.FLOOR ? '#a4bca7' : '#263342';
+          context.fillRect(index % map.width * size, Math.floor(index / map.width) * size, size - 1, size - 1);
+        });
+        context.fillStyle = '#f3bd75';
+        for (const npc of visibleNpcs) context.fillRect(npc.position.x * size + 2, npc.position.y * size + 2, size - 4, size - 4);
+        canvas.setAttribute('aria-label', `${map.name}, ${map.width} por ${map.height} celdas, ${floor} transitables. Vista de texto disponible.`);
+      }
+    }
+    function renderSaved(selected = $('saved-maps').value) {
+      $('saved-maps').replaceChildren(new Option(state.maps.length ? 'Selecciona un terreno' : 'Sin terrenos guardados', ''));
+      for (const map of state.maps) $('saved-maps').add(new Option(`${map.name} · ${map.width} × ${map.height}`, map.id));
+      $('saved-maps').value = state.maps.some(map => map.id === selected) ? selected : '';
+      $('load').disabled = !$('saved-maps').value;
+    }
+    function activate(map) {
+      stopSimulation();
+      state.currentMap = core.validateMap(map);
+      $('name').value = map.name; $('seed').value = map.seed;
+      $('width').value = map.width; $('height').value = map.height;
+      syncEditor(); render();
+    }
+    function stopSimulation() {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      $('run').textContent = 'Iniciar';
+    }
+    function syncEditor() {
+      $('npc-json').value = JSON.stringify(state.currentMap?.simulation.npcs ?? [], null, 2);
+      editorDirty = false;
+    }
+    function processTick() {
+      if (!state.currentMap) return;
+      state.currentMap = core.advanceTick(state.currentMap);
+      persist();
+      try { render(); }
+      catch { message('La simulación continúa, pero no se pudo actualizar la representación.', true); }
+    }
+    $('step').addEventListener('click', () => {
+      stopSimulation();
+      try { processTick(); } catch (error) { message(error.message, true); }
+    });
+    $('run').addEventListener('click', () => {
+      if (timer !== null) { stopSimulation(); return; }
+      if (!state.currentMap) return;
+      timer = setInterval(() => {
+        try { processTick(); }
+        catch (error) { stopSimulation(); message(error.message, true); }
+      }, 500);
+      $('run').textContent = 'Pausar';
+    });
+    $('show-npcs').addEventListener('change', render);
+    $('npc-json').addEventListener('input', () => { editorDirty = true; });
+    $('npc-json').addEventListener('focus', () => { stopSimulation(); if (!editorDirty) syncEditor(); });
+    $('apply-npcs').addEventListener('click', () => {
+      stopSimulation();
+      try {
+        const text = $('npc-json').value;
+        if (text.length > 1_000_000) throw new Error('El arreglo JSON es demasiado grande.');
+        const candidate = core.replaceNpcs(state.currentMap, JSON.parse(text));
+        state.currentMap = candidate;
+        syncEditor(); render();
+        if (persist()) message('Arreglo NPC aplicado y guardado. Se procesará a partir del siguiente tick.');
+      } catch (error) { message(`No se pudo aplicar el arreglo NPC. ${error.message}`, true); }
+    });
+    $('add-npc').addEventListener('click', () => {
+      stopSimulation();
+      try {
+        const world = state.currentMap;
+        const occupied = new Set(world.simulation.npcs.map(npc => npc.position.y * world.width + npc.position.x));
+        const index = world.tiles.findIndex((tile, index) => tile === core.TILE.FLOOR && !occupied.has(index));
+        if (index < 0) throw new Error('No hay suelo libre para otro NPC.');
+        const position = { x: index % world.width, y: Math.floor(index / world.width) };
+        // Select a reachable destination without requiring graphics or assuming connected imported maps.
+        const pending = [position], seen = new Set([index]);
+        for (let cursor = 0; cursor < pending.length; cursor++) {
+          const p = pending[cursor];
+          for (const next of [{x:p.x+1,y:p.y},{x:p.x-1,y:p.y},{x:p.x,y:p.y+1},{x:p.x,y:p.y-1}]) {
+            const nextIndex = next.y * world.width + next.x;
+            if (!globalThis.NpcCore.isFloor(world, next) || seen.has(nextIndex) || occupied.has(nextIndex)) continue;
+            seen.add(nextIndex); pending.push(next);
+          }
+        }
+        const target = pending.at(-1);
+        const npc = { id: identifier(), name: `NPC ${world.simulation.npcs.length + 1}`, enabled: true, position, loop: true,
+          itinerary: [{ type: 'moveTo', target }, { type: 'wait', ticks: 3 }, { type: 'moveTo', target: { ...position } }, { type: 'wait', ticks: 2 }] };
+        state.currentMap = core.addNpc(world, npc);
+        syncEditor(); render();
+        if (persist()) message(`${npc.name} agregado al arreglo. Pulsa Iniciar o Avanzar un tick.`);
+      } catch (error) { message(error.message, true); }
+    });
+
+    $('random-seed').addEventListener('click', () => { $('seed').value = identifier(); });
+    $('generate-form').addEventListener('submit', event => {
+      event.preventDefault();
+      try {
+        const seed = $('seed').value.trim() || identifier();
+        activate(core.generateMap({ id: identifier(), name: $('name').value.trim(), seed, width: Number($('width').value), height: Number($('height').value), createdAt: new Date().toISOString() }));
+        if (persist()) message('Terreno generado. Mapa activo guardado automáticamente; usa Guardar terreno para añadirlo a la lista.');
+      } catch (error) { message(error.message, true); }
+    });
+    $('save').addEventListener('click', () => {
+      try {
+        const map = core.validateMap({ ...state.currentMap, name: $('name').value.trim() });
+        const maps = state.maps.filter(saved => saved.id !== map.id);
+        if (maps.length >= 50) throw new Error('Se alcanzó el límite de 50 terrenos guardados. Exporta los mapas para conservar una copia.');
+        const candidate = { ...state, currentMap: map, maps: [...maps, map] };
+        if (!repository) throw new Error('El guardado no está disponible. Exporta el terreno como JSON.');
+        repository.save(candidate);
+        state = candidate; render(); renderSaved(map.id);
+        message(`«${map.name}» guardado. Puedes cargarlo desde la lista.`);
+      } catch (error) { message(`No se pudo guardar. ${error.message}`, true); }
+    });
+    $('saved-maps').addEventListener('change', () => { $('load').disabled = !$('saved-maps').value; });
+    $('load').addEventListener('click', () => {
+      const map = state.maps.find(saved => saved.id === $('saved-maps').value);
+      if (!map) return;
+      activate(map);
+      if (persist()) message(`«${map.name}» cargado desde sus datos guardados.`);
+    });
+    $('view').addEventListener('change', render);
+    $('export').addEventListener('click', () => {
+      try {
+        const map = state.currentMap;
+        const url = URL.createObjectURL(new Blob([core.serializeMap(map)], { type: 'application/json' }));
+        const link = document.createElement('a'); link.href = url; link.download = `terreno-${map.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
+        document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        message('Exportación solicitada. El JSON contiene el terreno, los NPC y su progreso de simulación.');
+      } catch (error) { message(error.message, true); }
+    });
+    $('import').addEventListener('click', () => $('file').click());
+    $('file').addEventListener('change', async () => {
+      const file = $('file').files[0];
+      if (!file) return;
+      try {
+        if (file.size > 2_000_000) throw new Error('El archivo excede el límite de 2 MB.');
+        const map = core.deserializeMap(await file.text());
+        // Import as a separate map, even when the source ID already exists locally.
+        activate({ ...map, id: identifier() });
+        if (persist()) message(`«${map.name}» importado. Usa Guardar terreno para añadirlo a la lista.`);
+      } catch (error) { message(`No se pudo importar. ${error.message}`, true); }
+      finally { $('file').value = ''; }
+    });
+    message('Listo para crear el primer terreno.');
+    try {
+      const candidate = new globalThis.TerrainPersistence.TerrainRepository(globalThis.localStorage);
+      const restored = candidate.load();
+      repository = candidate; state = restored;
+      if (state.currentMap) { activate(state.currentMap); message('Último terreno restaurado desde el guardado local.'); }
+    } catch {
+      // Do not overwrite an unreadable or incompatible existing save.
+      message('No se pudo leer el guardado local. Se ha conservado intacto. Puedes generar o importar y exportar JSON; el guardado local está desactivado en esta sesión.', true);
+    }
+    renderSaved(); render();
+    // Controls become available only after all handlers and the initial view are ready.
+    for (const id of ['generate', 'random-seed', 'import', 'view']) $(id).disabled = false;
+  })();
+  </script>
+</body>
+</html>
