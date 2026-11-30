@@ -39,6 +39,8 @@
     #player-north { grid-column: 2; } #player-west { grid-column: 1; grid-row: 2; }
     #player-south { grid-column: 2; grid-row: 2; } #player-east { grid-column: 3; grid-row: 2; }
     #player-position { font-variant-numeric: tabular-nums; }
+    #dialogue-output { background: #10171f; border-left: 3px solid #c5a3ff; border-radius: 4px; padding: 16px; white-space: pre-wrap; }
+    #story-history, #story-available, #story-proximity { font-size: 13px; }
     [hidden] { display: none !important; } #status { border-left: 3px solid #a4dfba; padding: 10px 14px; background: #1d2e29; }
     #status.error { border-color: #f5aa9b; background: #382621; } footer { padding-top: 0; font-size: 13px; }
     .legend { font-size: 12px; margin: 14px 0 0; color: #9aabb9; } .legend span { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
@@ -121,6 +123,31 @@
           <button id="apply-npcs" type="button" disabled>Aplicar arreglo JSON</button>
         </details>
         <details><summary>Estado actual de los NPC</summary><pre id="npc-state">[]</pre></details>
+      </section>
+      <section>
+        <h2>Historia del NPC seleccionado</h2>
+        <p id="story-npc-name" class="muted">Selecciona o agrega un NPC.</p>
+        <form id="profile-form">
+          <label>Plantilla de historia<select id="story-template" disabled><option value="">Sin historia</option></select></label>
+          <label>Usuario de la relación<select id="story-user" disabled><option value="">Sin usuarios</option></select></label>
+          <div class="row">
+            <label>Felicidad del NPC<input id="npc-happiness" type="number" min="0" max="100" step="any" value="20" required disabled></label>
+            <label>Afinidad con este usuario<input id="user-affinity" type="number" min="0" max="100" step="any" value="0" required disabled></label>
+          </div>
+          <button id="apply-profile" type="submit" disabled>Guardar estadísticas y relación</button>
+        </form>
+        <p class="muted"><small>Estos controles permiten definir y probar los datos. Por ahora felicidad y afinidad no cambian automáticamente. Las estadísticas pertenecen al NPC; afinidad e historial pertenecen a su relación con cada usuario.</small></p>
+        <p id="story-proximity" class="muted">Necesitas un NPC y un usuario para conversar.</p>
+        <button id="talk" type="button" disabled>Hablar con NPC</button>
+        <p id="dialogue-output" aria-live="polite">Todavía no has conversado con este NPC como este usuario.</p>
+        <p id="story-history" class="muted">Cada usuario conserva su propia relación e historial.</p>
+        <details>
+          <summary>Condiciones e historias compartidas (JSON)</summary>
+          <p id="story-available" class="muted">Diálogos habilitados: ninguno.</p>
+          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats y relationship con AND y rangos inclusivos. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. Cambiar una plantilla actualiza a todos los NPC que la usan.</small></p>
+          <label>Plantillas de historia<textarea id="stories-json" spellcheck="false" disabled>[]</textarea></label>
+          <button id="apply-stories" type="button" disabled>Aplicar plantillas JSON</button>
+        </details>
       </section>
       <p id="status" role="status" aria-live="polite">JavaScript todavía no se ha iniciado. Si este aviso permanece en la vista previa de ChatGPT, descarga el archivo y ábrelo directamente en Firefox, Chrome o Edge para utilizar los controles.</p>
       <noscript><p>Esta vista no ejecuta JavaScript. Descarga este HTML y ábrelo en un navegador con JavaScript habilitado para generar, guardar y cargar terrenos.</p></noscript>
@@ -229,6 +256,124 @@
   })();
   </script>
 
+  <!-- Historias como plantillas de datos; estadísticas e historial pertenecen a cada NPC/usuario. -->
+  <script id="story-core">
+  (() => {
+    'use strict';
+    const DEFAULT_STORY_ID = 'guardian-del-umbral';
+    const defaults = [{
+      id: DEFAULT_STORY_ID, name: 'Guardián del umbral', story: [
+        { id: 'presentacion', priority: 10, once: true, trigger: { relationship: { affinity: { min: 0, max: 9 } } }, text: 'Llevo años vigilando este umbral. La última vez que sonó la campana, mi hermano entró en la mazmorra y no volvió. Si vas a cruzar, aprende primero a escuchar sus pasos.' },
+        { id: 'confianza-inicial', priority: 100, once: false, trigger: { relationship: { affinity: { min: 10, max: 15 } }, stats: { happiness: { min: 20, max: 22 } } }, text: 'Empiezo a confiar en ti. Mi hermano marcaba las puertas con una espiral antes de entrar. Nunca se lo cuento a los desconocidos; quizá tú puedas reconocer su rastro.' },
+        { id: 'abatido', priority: 50, once: false, trigger: { stats: { happiness: { min: 0, max: 19 } } }, text: 'Hoy no consigo recordar su voz. Dame un momento; no quiero que mi miedo decida por ti.' },
+        { id: 'confianza-firme', priority: 20, once: false, trigger: { relationship: { affinity: { min: 16, max: 100 } } }, text: 'Ya no te veo como a un visitante. Si encuentras la espiral, vuelve y cuéntamelo. Seguiré aquí, pero esta espera pesa menos cuando sé que alguien recuerda su nombre.' },
+        { id: 'reserva', priority: 0, once: false, trigger: {}, text: 'Todavía vigilo el umbral. Hay cosas que solo puedo contar cuando conozco mejor a quien escucha.' }
+      ]
+    }];
+    const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+    const score = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
+    const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    function validateRange(value) {
+      if (!record(value) || Object.keys(value).some(key => !['min', 'max'].includes(key)) || !score(value.min) || !score(value.max) || value.min > value.max) throw new Error('Cada rango debe tener min y max entre 0 y 100, con min <= max.');
+      return { min: value.min, max: value.max };
+    }
+    function validateTrigger(value) {
+      if (!record(value) || Object.keys(value).some(key => !['stats', 'relationship'].includes(key))) throw new Error('trigger admite stats y relationship; todas sus condiciones deben cumplirse.');
+      const trigger = {};
+      for (const group of ['stats', 'relationship']) {
+        if (value[group] === undefined) continue;
+        if (!record(value[group]) || Object.keys(value[group]).length > 20) throw new Error(`Condiciones ${group} inválidas.`);
+        trigger[group] = {};
+        for (const [key, range] of Object.entries(value[group])) {
+          if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(key) || (group === 'relationship' && key !== 'affinity')) throw new Error(`Condición desconocida: ${group}.${key}.`);
+          trigger[group][key] = validateRange(range);
+        }
+      }
+      return trigger;
+    }
+    function validateTemplates(value) {
+      const templates = value === undefined ? defaults : value;
+      if (!Array.isArray(templates) || templates.length > 20) throw new Error('storyTemplates debe ser un arreglo de hasta 20 plantillas.');
+      const ids = new Set();
+      return templates.map(template => {
+        if (!template || !validId(template.id) || ids.has(template.id) || typeof template.name !== 'string' || !template.name.trim() || template.name.length > 80 || !Array.isArray(template.story) || template.story.length > 100) throw new Error('Plantilla de historia inválida: necesita id único, name y un arreglo story de hasta 100 entradas.');
+        ids.add(template.id);
+        const entryIds = new Set();
+        const story = template.story.map(entry => {
+          if (!entry || !validId(entry.id) || entryIds.has(entry.id) || typeof entry.text !== 'string' || !entry.text.trim() || entry.text.length > 4000) throw new Error(`Diálogo inválido o duplicado en ${template.id}.`);
+          entryIds.add(entry.id);
+          const priority = entry.priority === undefined ? 0 : entry.priority, once = entry.once === undefined ? false : entry.once;
+          if (!Number.isInteger(priority) || priority < -1000 || priority > 1000 || typeof once !== 'boolean') throw new Error(`priority u once inválidos en ${entry.id}.`);
+          return { id: entry.id, priority, once, trigger: validateTrigger(entry.trigger), text: entry.text.trim() };
+        });
+        return { id: template.id, name: template.name.trim(), story };
+      });
+    }
+    function validateProfile(npc) {
+      const storyId = npc.storyId === undefined ? DEFAULT_STORY_ID : npc.storyId;
+      if (storyId !== null && !validId(storyId)) throw new Error(`storyId inválido para ${npc.id}.`);
+      const givenStats = npc.stats === undefined ? {} : npc.stats;
+      if (!record(givenStats) || Object.keys(givenStats).length > 20) throw new Error(`stats inválidas para ${npc.id}.`);
+      const stats = { happiness: 20 };
+      for (const [key, value] of Object.entries(givenStats)) {
+        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(key) || !score(value)) throw new Error(`La estadística ${key} de ${npc.id} debe estar entre 0 y 100.`);
+        Object.defineProperty(stats, key, { value, enumerable: true, configurable: true, writable: true });
+      }
+      if (Object.keys(stats).length > 20) throw new Error(`Demasiadas estadísticas para ${npc.id}.`);
+      const relations = npc.relations === undefined ? [] : npc.relations;
+      if (!Array.isArray(relations) || relations.length > 500) throw new Error(`relations debe ser un arreglo de hasta 500 usuarios (${npc.id}).`);
+      const userIds = new Set();
+      return { storyId, stats, relations: relations.map(relation => {
+        if (!relation || typeof relation.userId !== 'string' || !relation.userId.trim() || relation.userId.length > 128 || userIds.has(relation.userId) || !score(relation.affinity)) throw new Error(`Relación inválida o repetida para ${npc.id}.`);
+        userIds.add(relation.userId);
+        const seen = relation.seenEntries === undefined ? [] : relation.seenEntries;
+        if (!Array.isArray(seen) || seen.length > 2000) throw new Error('Historial de historia inválido.');
+        const keys = new Set();
+        const seenEntries = seen.map(item => {
+          if (!item || !validId(item.storyId) || !validId(item.entryId) || keys.has(`${item.storyId}:${item.entryId}`)) throw new Error('Entrada de historial inválida o duplicada.');
+          keys.add(`${item.storyId}:${item.entryId}`);
+          return { storyId: item.storyId, entryId: item.entryId };
+        });
+        const last = relation.lastDialogue === undefined ? null : relation.lastDialogue;
+        if (last !== null && (!last || !validId(last.storyId) || !validId(last.entryId) || !Number.isSafeInteger(last.tick) || last.tick < 0)) throw new Error('Último diálogo inválido.');
+        return { userId: relation.userId, affinity: relation.affinity, seenEntries, lastDialogue: last === null ? null : { storyId: last.storyId, entryId: last.entryId, tick: last.tick } };
+      }) };
+    }
+    function ensureRelation(npc, userId) {
+      if (npc.relations.some(relation => relation.userId === userId)) return npc;
+      if (npc.relations.length >= 500) throw new Error('El NPC alcanzó el límite de relaciones guardadas.');
+      return { ...npc, relations: [...npc.relations, { userId, affinity: 0, seenEntries: [], lastDialogue: null }] };
+    }
+    function matches(entry, npc, relation) {
+      if (!relation) return false;
+      for (const [group, ranges] of Object.entries(entry.trigger)) {
+        const values = group === 'stats' ? npc.stats : relation;
+        for (const [key, range] of Object.entries(ranges)) {
+          const value = Object.hasOwn(values, key) ? values[key] : undefined;
+          if (!score(value) || value < range.min || value > range.max) return false;
+        }
+      }
+      return true;
+    }
+    function eligibleEntries(templates, npc, userId) {
+      if (!npc) return [];
+      const template = templates.find(template => template.id === npc.storyId);
+      const relation = npc.relations.find(relation => relation.userId === userId);
+      if (!template || !relation) return [];
+      return template.story.map((entry, order) => ({ entry, order })).filter(({entry}) => matches(entry, npc, relation) && (!entry.once || !relation.seenEntries.some(item => item.storyId === template.id && item.entryId === entry.id))).sort((a, b) => b.entry.priority - a.entry.priority || a.order - b.order).map(item => item.entry);
+    }
+    function recordDialogue(npc, userId, entry, tick) {
+      return { ...npc, relations: npc.relations.map(relation => {
+        if (relation.userId !== userId) return relation;
+        const seen = relation.seenEntries.some(item => item.storyId === npc.storyId && item.entryId === entry.id);
+        if (!seen && relation.seenEntries.length >= 2000) throw new Error('El historial de este usuario alcanzó su límite.');
+        return { ...relation, seenEntries: seen ? relation.seenEntries : [...relation.seenEntries, { storyId: npc.storyId, entryId: entry.id }], lastDialogue: { storyId: npc.storyId, entryId: entry.id, tick } };
+      }) };
+    }
+    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue });
+  })();
+  </script>
+
   <!-- Simulación de NPC: datos JSON y transiciones puras, sin reloj, DOM ni renderizado. -->
   <script id="npc-core">
   (() => {
@@ -267,7 +412,7 @@
         const status = !interactionPaused && runtime.status === 'interacting' ? 'ready' : runtime.status;
         const action = itinerary[runtime.actionIndex];
         if (runtime.waitTicks !== 0 && (action?.type !== 'wait' || runtime.waitTicks >= action.ticks)) throw new Error(`Contador de espera inválido para ${npc.id}.`);
-        return { id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, objective, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status, interactionPaused } };
+        return { ...globalThis.StoryCore.validateProfile(npc), id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, objective, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status, interactionPaused } };
       });
     }
     function nextStep(map, start, target, occupied) {
@@ -392,7 +537,8 @@
       const map = terrain.validateMap(value);
       const simulation = value.simulation === undefined ? { formatVersion: 1, tick: 0, npcs: [] } : value.simulation;
       if (!simulation || simulation.formatVersion !== 1 || !Number.isSafeInteger(simulation.tick) || simulation.tick < 0) throw new Error('Estado de simulación no compatible.');
-      const npcs = npcCore.validateNpcs(simulation.npcs, map);
+      let npcs = npcCore.validateNpcs(simulation.npcs, map);
+      const storyTemplates = globalThis.StoryCore.validateTemplates(simulation.storyTemplates);
       const users = globalThis.EntityCore.validateEntities(simulation.users, map, 'user');
       const objects = globalThis.EntityCore.validateEntities(simulation.objects, map, 'object');
       const positions = new Set(npcs.map(npc => `${npc.position.x}:${npc.position.y}`));
@@ -403,7 +549,13 @@
       }
       const player = globalThis.PlayerCore.validatePlayer(simulation.player, map, [...npcs, ...users]);
       if (player && users.some(user => user.id === player.id)) throw new Error('Identificador de usuario local duplicado.');
-      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player, users, objects } };
+      const knownUsers = [...(player ? [player] : []), ...users];
+      npcs = npcs.map(npc => {
+        if (npc.storyId !== null && !storyTemplates.some(template => template.id === npc.storyId)) throw new Error(`La plantilla ${npc.storyId} de ${npc.id} no existe.`);
+        for (const user of knownUsers) npc = globalThis.StoryCore.ensureRelation(npc, user.id);
+        return npc;
+      });
+      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player, users, objects, storyTemplates } };
     }
     function replaceNpcs(world, npcs) {
       return validateWorld({ ...world, simulation: { ...world.simulation, npcs } });
@@ -414,6 +566,40 @@
       if (!valid.simulation.npcs.some(npc => npc.id === npcId)) throw new Error('NPC no encontrado.');
       return replaceNpcs(valid, valid.simulation.npcs.map(npc => npc.id === npcId ? { ...npc, objective } : npc));
     }
+    function updateNpcProfile(world, npcId, changes) {
+      const valid = validateWorld(world);
+      if (!changes || typeof changes !== 'object' || Array.isArray(changes) || (changes.stats !== undefined && (!changes.stats || typeof changes.stats !== 'object' || Array.isArray(changes.stats))) || (changes.relationship !== undefined && (!changes.relationship || typeof changes.relationship !== 'object' || Array.isArray(changes.relationship) || typeof changes.relationship.userId !== 'string'))) throw new Error('Cambios de perfil inválidos.');
+      if (!valid.simulation.npcs.some(npc => npc.id === npcId)) throw new Error('NPC no encontrado.');
+      const userId = changes.relationship?.userId;
+      if (userId !== undefined && !globalThis.EntityCore.resolve(valid.simulation, { type: 'user', id: userId })) throw new Error('Usuario de la relación no encontrado.');
+      const npcs = valid.simulation.npcs.map(npc => {
+        if (npc.id !== npcId) return npc;
+        const related = userId === undefined ? npc : globalThis.StoryCore.ensureRelation(npc, userId);
+        return { ...related,
+          storyId: Object.hasOwn(changes, 'storyId') ? changes.storyId : related.storyId,
+          stats: changes.stats === undefined ? related.stats : { ...related.stats, ...changes.stats },
+          relations: userId === undefined ? related.relations : related.relations.map(relation => relation.userId === userId ? { ...relation, affinity: changes.relationship.affinity } : relation)
+        };
+      });
+      return replaceNpcs(valid, npcs);
+    }
+    function replaceStoryTemplates(world, storyTemplates) {
+      return validateWorld({ ...world, simulation: { ...world.simulation, storyTemplates } });
+    }
+    function talk(world, npcId, userId) {
+      const valid = validateWorld(world);
+      let npc = valid.simulation.npcs.find(npc => npc.id === npcId);
+      const user = globalThis.EntityCore.resolve(valid.simulation, { type: 'user', id: userId });
+      if (!npc || !user || !npc.enabled) throw new Error('NPC o usuario no disponible para conversar.');
+      if (Math.abs(npc.position.x - user.position.x) + Math.abs(npc.position.y - user.position.y) !== 1) throw new Error('Debes estar en una celda junto al NPC para hablar.');
+      if (npc.objective !== null && (npc.objective.type !== 'user' || npc.objective.id !== userId)) throw new Error('El NPC tiene otro objetivo. Libéralo antes de iniciar esta conversación.');
+      npc = globalThis.StoryCore.ensureRelation(npc, userId);
+      const entry = globalThis.StoryCore.eligibleEntries(valid.simulation.storyTemplates, npc, userId)[0] ?? null;
+      const speaking = { ...npc, objective: { type: 'user', id: userId }, runtime: { ...npc.runtime, interactionPaused: true, status: 'interacting' } };
+      const updated = entry ? globalThis.StoryCore.recordDialogue(speaking, userId, entry, valid.simulation.tick) : speaking;
+      return { world: replaceNpcs(valid, valid.simulation.npcs.map(item => item.id === npcId ? updated : item)), entry };
+    }
+
     function advanceTick(world) {
       const valid = validateWorld(world);
       return { ...valid, simulation: npcCore.advance(valid, valid.simulation) };
@@ -433,7 +619,7 @@
       TILE: terrain.TILE, validateMap: validateWorld,
       generateMap: options => validateWorld(terrain.generateMap(options)),
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
-      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective
+      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk
     });
   })();
   </script>
@@ -477,6 +663,95 @@
     let repository = null;
     let timer = null;
     let editorDirty = false;
+    let storyOptionsSignature = '';
+    let profileSelection = '';
+    let profileDirty = false;
+    let storiesEditorDirty = false;
+    function syncStoriesEditor() {
+      $('stories-json').value = JSON.stringify(state.currentMap?.simulation.storyTemplates ?? [], null, 2);
+      storiesEditorDirty = false;
+    }
+    function renderStory(map) {
+      const simulation = map?.simulation;
+      const npc = simulation?.npcs.find(npc => npc.id === $('objective-npc').value);
+      const templates = simulation?.storyTemplates ?? [];
+      const users = simulation ? [...(simulation.player ? [simulation.player] : []), ...simulation.users] : [];
+      const signature = JSON.stringify([map?.id, templates.map(template => [template.id, template.name]), users.map(user => [user.id, user.name])]);
+      if (signature !== storyOptionsSignature) {
+        const selectedUser = $('story-user').value, selectedTemplate = $('story-template').value;
+        $('story-user').replaceChildren();
+        for (const user of users) $('story-user').add(new Option(`${user.name} (${user.id})`, user.id));
+        if (!users.length) $('story-user').add(new Option('Sin usuarios', ''));
+        $('story-user').value = users.some(user => user.id === selectedUser) ? selectedUser : (simulation?.player?.id ?? users[0]?.id ?? '');
+        $('story-template').replaceChildren(new Option('Sin historia', ''));
+        for (const template of templates) $('story-template').add(new Option(template.name, template.id));
+        $('story-template').value = templates.some(template => template.id === selectedTemplate) ? selectedTemplate : '';
+        storyOptionsSignature = signature;
+      }
+      const userId = $('story-user').value;
+      const relation = npc?.relations.find(relation => relation.userId === userId);
+      const selection = JSON.stringify([map?.id, npc?.id, userId]);
+      if (selection !== profileSelection) { profileSelection = selection; profileDirty = false; }
+      if (!profileDirty) {
+        $('story-template').value = npc?.storyId ?? '';
+        $('npc-happiness').value = npc?.stats.happiness ?? 20;
+        $('user-affinity').value = relation?.affinity ?? 0;
+      }
+      $('story-npc-name').textContent = npc ? `${npc.name} · ${npc.storyId ?? 'sin historia'}` : 'Selecciona o agrega un NPC.';
+      for (const id of ['story-user', 'story-template', 'npc-happiness', 'user-affinity', 'apply-profile']) $(id).disabled = !npc || !relation;
+      $('stories-json').disabled = $('apply-stories').disabled = !map;
+      const user = users.find(user => user.id === userId);
+      const adjacent = npc && user && Math.abs(npc.position.x - user.position.x) + Math.abs(npc.position.y - user.position.y) === 1;
+      $('talk').disabled = !npc || !user || !npc.enabled || !adjacent;
+      $('story-proximity').textContent = npc && user ? (adjacent ? 'Estás junto al NPC. Hablar fija el objetivo e inicia la interacción; usa Liberar objetivo para que retome su itinerario.' : 'Acércate a una celda junto al NPC para conversar.') : 'Necesitas un NPC y un usuario para conversar.';
+      const entries = npc ? globalThis.StoryCore.eligibleEntries(templates, npc, userId) : [];
+      $('story-available').textContent = `Diálogos habilitados: ${entries.length ? entries.map(entry => entry.id).join(', ') : 'ninguno'}. Se elige la mayor prioridad; en empate, el primero del arreglo.`;
+      const last = relation?.lastDialogue;
+      const lastEntry = last ? templates.find(template => template.id === last.storyId)?.story.find(entry => entry.id === last.entryId) : null;
+      $('dialogue-output').textContent = lastEntry ? `${npc.name}: ${lastEntry.text}` : (last ? 'El diálogo guardado ya no está en las plantillas actuales.' : 'Todavía no has conversado con este NPC como este usuario.');
+      $('story-history').textContent = relation ? `Afinidad con ${userId}: ${relation.affinity} · Felicidad del NPC: ${npc.stats.happiness} · Entradas vistas con este NPC: ${relation.seenEntries.length}` : 'Cada usuario conserva su propia relación e historial.';
+    }
+    $('story-user').addEventListener('change', () => { stopSimulation(); profileDirty = false; renderStory(state.currentMap); });
+    for (const id of ['story-template', 'npc-happiness', 'user-affinity']) {
+      $(id).addEventListener('input', () => { stopSimulation(); profileDirty = true; });
+      $(id).addEventListener('change', () => { stopSimulation(); profileDirty = true; });
+    }
+    $('profile-form').addEventListener('submit', event => {
+      event.preventDefault(); stopSimulation();
+      try {
+        state.currentMap = core.updateNpcProfile(state.currentMap, $('objective-npc').value, {
+          storyId: $('story-template').value || null,
+          stats: { happiness: Number($('npc-happiness').value) },
+          relationship: { userId: $('story-user').value, affinity: Number($('user-affinity').value) }
+        });
+        profileDirty = false;
+        if (!editorDirty) syncEditor();
+        render();
+        if (persist()) message('Estadísticas y relación guardadas. Los triggers ya usan estos valores.');
+      } catch (error) { message(`No se pudo actualizar el perfil. ${error.message}`, true); }
+    });
+    $('talk').addEventListener('click', () => {
+      try {
+        const result = core.talk(state.currentMap, $('objective-npc').value, $('story-user').value);
+        state.currentMap = result.world;
+        if (!editorDirty) syncEditor();
+        render();
+        if (persist()) message(result.entry ? `Diálogo activado: ${result.entry.id}.` : 'Ningún diálogo cumple sus condiciones. El NPC sigue en interacción hasta liberar su objetivo.');
+      } catch (error) { message(error.message, true); }
+    });
+    $('stories-json').addEventListener('input', () => { storiesEditorDirty = true; });
+    $('stories-json').addEventListener('focus', () => { stopSimulation(); if (!storiesEditorDirty) syncStoriesEditor(); });
+    $('apply-stories').addEventListener('click', () => {
+      stopSimulation();
+      try {
+        const text = $('stories-json').value;
+        if (text.length > 1_000_000) throw new Error('Las plantillas exceden el límite de 1 MB.');
+        state.currentMap = core.replaceStoryTemplates(state.currentMap, JSON.parse(text));
+        syncStoriesEditor(); render();
+        if (persist()) message('Plantillas guardadas. La historia compartida se actualizó para todas sus instancias.');
+      } catch (error) { message(`No se pudieron aplicar las historias. ${error.message}`, true); }
+    });
+
     let objectiveOptionsSignature = '';
     function renderObjectives(map) {
       const npcs = map?.simulation.npcs ?? [];
@@ -503,7 +778,7 @@
         if (persist()) message(objective === null ? 'Objetivo liberado. El NPC retomará su itinerario en el siguiente tick.' : 'Objetivo asignado. Al quedar junto a él, el NPC pausará su itinerario.');
       } catch (error) { message(error.message, true); }
     }
-    $('objective-npc').addEventListener('change', () => renderObjectives(state.currentMap));
+    $('objective-npc').addEventListener('change', () => { renderObjectives(state.currentMap); renderStory(state.currentMap); });
     $('objective-player').addEventListener('click', () => {
       if (state.currentMap?.simulation.player) changeObjective({ type: 'user', id: state.currentMap.simulation.player.id });
     });
@@ -527,6 +802,7 @@
       $('tick-label').textContent = `Tick ${map?.simulation.tick ?? 0} · ${map?.simulation.npcs.length ?? 0} NPC`;
       $('npc-state').textContent = JSON.stringify(map?.simulation.npcs ?? [], null, 2);
       renderObjectives(map);
+      renderStory(map);
       $('save').disabled = $('export').disabled = !map;
       $('map').hidden = !map || $('view').value !== 'tiles';
       $('text-map').hidden = !map || $('view').value !== 'text';
@@ -576,7 +852,8 @@
       state.currentMap = core.validateMap(map);
       $('name').value = map.name; $('seed').value = map.seed;
       $('width').value = map.width; $('height').value = map.height;
-      syncEditor(); render();
+      profileDirty = false; profileSelection = '';
+      syncStoriesEditor(); syncEditor(); render();
     }
     function stopSimulation() {
       if (timer !== null) clearInterval(timer);
@@ -671,7 +948,7 @@
           }
         }
         const target = pending.at(-1);
-        const npc = { id: identifier(), name: `NPC ${world.simulation.npcs.length + 1}`, enabled: true, position, objective: null, loop: true,
+        const npc = { id: identifier(), name: `NPC ${world.simulation.npcs.length + 1}`, enabled: true, position, objective: null, storyId: world.simulation.storyTemplates[0]?.id ?? null, loop: true,
           itinerary: [{ type: 'moveTo', target }, { type: 'wait', ticks: 3 }, { type: 'moveTo', target: { ...position } }, { type: 'wait', ticks: 2 }] };
         state.currentMap = core.addNpc(world, npc);
         syncEditor(); render();
@@ -714,7 +991,7 @@
         const url = URL.createObjectURL(new Blob([core.serializeMap(map)], { type: 'application/json' }));
         const link = document.createElement('a'); link.href = url; link.download = `terreno-${map.id.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`;
         document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-        message('Exportación solicitada. El JSON contiene el terreno, el jugador, los NPC y su progreso de simulación.');
+        message('Exportación solicitada. El JSON contiene el terreno, el jugador, los NPC, sus historias, estadísticas, relaciones y progreso.');
       } catch (error) { message(error.message, true); }
     });
     $('import').addEventListener('click', () => $('file').click());
