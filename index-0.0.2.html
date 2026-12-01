@@ -41,8 +41,15 @@
     #player-position { font-variant-numeric: tabular-nums; }
     #dialogue-output { background: #10171f; border-left: 3px solid #c5a3ff; border-radius: 4px; padding: 16px; white-space: pre-wrap; }
     #dialogue-speaker { color:#e9c49a; font-weight:650; margin-bottom:6px; }
-    #dialogue-choices { display:grid; gap:9px; margin:12px 0 18px; }
-    #dialogue-choices button { text-align:left; padding:13px 16px; border-color:#76604e; }
+    #dialogue-choices, #conversation-actions { display:grid; gap:9px; margin:12px 0 18px; }
+    #dialogue-choices button, #conversation-actions button { text-align:left; padding:13px 16px; border-color:#76604e; }
+    .conversation-overlay { position:fixed; inset:0; z-index:20; background:#080c12b8; display:flex; align-items:flex-end; justify-content:center; padding:24px; }
+    .conversation-card { width:min(780px,100%); max-height:85dvh; overflow:auto; margin:0; padding:24px 28px; background:#1a202b; border:1px solid #bc997b; box-shadow:0 12px 80px #0009; }
+    #conversation-speaker { color:#ebc59b; font-size:20px; margin-bottom:12px; }
+    #conversation-text { white-space:pre-wrap; line-height:1.7; margin:0 0 20px; }
+    #conversation-help { font-size:12px; margin-bottom:0; }
+    #interaction-hint { color:#ebc59b; font-size:13px; margin:8px 0 0; }
+    @media (max-width:760px) { .conversation-overlay { padding:12px; } .conversation-card { padding:18px; } }
     #cafe-status { font-size:13px; }
     #story-history, #story-available, #story-proximity { font-size: 13px; }
     [hidden] { display: none !important; } #status { border-left: 3px solid #a4dfba; padding: 10px 14px; background: #1d2e29; }
@@ -108,8 +115,10 @@
             <button id="player-south" type="button" aria-label="Mover abajo" disabled>↓</button>
             <button id="player-east" type="button" aria-label="Mover a la derecha" disabled>→</button>
           </div>
-          <div><strong id="player-position">Sin jugador</strong><p id="player-help" class="muted" style="margin:4px 0">Muévete con las flechas o WASD. Cada pulsación avanza una celda; no necesitas iniciar los ticks.</p></div>
+          <div><strong id="player-position">Sin jugador</strong><p id="player-help" class="muted" style="margin:4px 0">Muévete con las flechas o WASD. Cada pulsación avanza una celda. Junto a un NPC, pulsa E o espacio para conversar.</p></div>
         </div>
+        <div class="actions"><button id="interact" type="button" disabled>Interactuar (E / espacio)</button></div>
+        <p id="interaction-hint" role="status">Acércate a un NPC para conversar.</p>
         <p class="legend"><span style="background:#70c9ff"></span>Jugador (@) &nbsp; <span style="background:#c99062"></span>Café (C) &nbsp; <span style="background:#f3bd75"></span>NPC (N) &nbsp; <span style="background:#263342"></span>Roca (#) &nbsp; <span style="background:#a4bca7"></span>Suelo transitable (.)</p>
         <div class="actions"><button id="save" type="button" disabled>Guardar terreno</button><button id="export" type="button" disabled>Exportar JSON</button></div>
       </section>
@@ -137,7 +146,7 @@
           <button id="objective-clear" type="button" disabled>Liberar objetivo (null)</button>
         </div>
         <p id="objective-status" role="status">Agrega un NPC para probar la interacción.</p>
-        <p class="muted"><small>Solo su objetivo provoca la pausa al estar al lado (arriba, abajo, izquierda o derecha). La pausa se mantiene aunque se aleje, hasta liberar objective. Los demás encuentros no pausan el itinerario; las colisiones siguen vigentes. NPC en interacción: violeta.</small></p>
+        <p class="muted"><small>Un objetivo de tipo usuario hace que el NPC lo busque. Al estar al lado (arriba, abajo, izquierda o derecha), comienza la conversación y pausa su itinerario. Terminar o salir libera el objetivo; los otros encuentros conservan el itinerario y respetan las colisiones. NPC en interacción: violeta.</small></p>
         <details>
           <summary>Editar arreglo NPC (JSON)</summary>
           <label>NPC del mundo activo<textarea id="npc-json" spellcheck="false" disabled>[]</textarea></label>
@@ -171,7 +180,7 @@
         <details>
           <summary>Condiciones e historias compartidas (JSON)</summary>
           <p id="story-available" class="muted">Diálogos habilitados: ninguno.</p>
-          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats, relationship, clock.hour (0–23) y location {id,radius} con AND y rangos inclusivos. choices declara decisiones con id, text, next (id o null) y effects {stats:{happiness:5},relationship:{affinity:4}}; los efectos son variaciones y se limitan a 0–100. entryPoint:false reserva un nodo para continuaciones. autoClose cierra una línea sin decisiones. oncePerDay y cooldownGroup limitan una escena diaria por relación. mapBindings asocia puntos de ruta con ids de objetos del mundo al crear un NPC. initialStats e initialAffinity definen sus valores al crear una instancia; no sustituyen el progreso de instancias existentes. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. states define los estados narrativos: id, name, trigger, priority, route, loop y objective. Cada punto de route admite {point:"home",waitTicks:2}, {point:"patrol"} o {x:10,y:8}; home y patrol se asignan en el mapa a cada instancia. objective admite null o una referencia; {type:"user",id:"$user"} usa al usuario que cumple el trigger. Si varios usuarios califican se prioriza el objetivo actual, luego el más cercano y su id como desempate; userId limita un estado a un usuario concreto. Las rutas deben ser transitables y alcanzables en el mapa. Cambiar una plantilla actualiza a todos los NPC que la usan en el siguiente tick, conservando las interacciones activas.</small></p>
+          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats, relationship, clock.hour (0–23) y location {id,radius} con AND y rangos inclusivos. choices declara decisiones con id, text, next (id o null) y effects {stats:{happiness:5},relationship:{affinity:4}}; los efectos son variaciones y se limitan a 0–100. entryPoint:false reserva un nodo para continuaciones. next en una entrada sin choices enlaza la siguiente línea y muestra Continuar; sin next muestra Terminar. Toda línea espera confirmación, incluso las plantillas antiguas con autoClose. oncePerDay y cooldownGroup limitan una escena diaria por relación. mapBindings asocia puntos de ruta con ids de objetos del mundo al crear un NPC. initialStats e initialAffinity definen sus valores al crear una instancia; no sustituyen el progreso de instancias existentes. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. states define los estados narrativos: id, name, trigger, priority, route, loop y objective. Cada punto de route admite {point:"home",waitTicks:2}, {point:"patrol"} o {x:10,y:8}; home y patrol se asignan en el mapa a cada instancia. objective admite null o una referencia; {type:"user",id:"$user"} usa al usuario que cumple el trigger. Si varios usuarios califican se prioriza el objetivo actual, luego el más cercano y su id como desempate; userId limita un estado a un usuario concreto. Las rutas deben ser transitables y alcanzables en el mapa. Cambiar una plantilla actualiza a todos los NPC que la usan en el siguiente tick, conservando las interacciones activas.</small></p>
           <label>Plantillas de historia<textarea id="stories-json" spellcheck="false" disabled>[]</textarea></label>
           <button id="apply-stories" type="button" disabled>Aplicar plantillas JSON</button>
         </details>
@@ -180,6 +189,16 @@
       <noscript><p>Esta vista no ejecuta JavaScript. Descarga este HTML y ábrelo en un navegador con JavaScript habilitado para generar, guardar y cargar terrenos.</p></noscript>
     </div>
   </main>
+  <div id="conversation-panel" class="conversation-overlay" role="dialog" aria-modal="true" aria-labelledby="conversation-speaker" aria-describedby="conversation-text" hidden>
+    <section class="conversation-card" tabindex="-1" id="conversation-card">
+      <p class="muted" style="margin:0 0 6px;font-size:12px">CONVERSACIÓN</p>
+      <h2 id="conversation-speaker"></h2>
+      <p id="conversation-text" aria-live="polite"></p>
+      <div id="conversation-actions" role="group" aria-label="Respuestas al NPC"></div>
+      <button id="conversation-exit" type="button">Salir de la conversación</button>
+      <p id="conversation-help" class="muted">Si la simulación está iniciada, el resto del mundo sigue su curso. Usa Tab y Enter para elegir; Escape permite salir.</p>
+    </section>
+  </div>
   <footer class="muted">El terreno se conserva como datos, independientemente de la vista elegida. El último mundo activo y sus NPC se restauran al volver a abrir, con la simulación en pausa.</footer>
 
   <!-- Dominio puro: sin DOM, almacenamiento, símbolos, colores ni coordenadas de pantalla.
@@ -392,9 +411,13 @@
           if ([entryPoint,autoClose,oncePerDay].some(value => typeof value !== 'boolean') || (cooldownGroup !== null && !validId(cooldownGroup))) throw new Error('Propiedades de escena inválidas.');
           const choices = validateChoices(entry.choices);
           if (autoClose && choices.length) throw new Error('Una escena con decisiones no puede cerrarse automáticamente.');
-          return { id: entry.id, priority, once, entryPoint, autoClose, oncePerDay, cooldownGroup, choices, trigger: validateTrigger(entry.trigger), text: entry.text.trim() };
+          const next = entry.next === undefined ? null : entry.next;
+          if (next !== null && !validId(next)) throw new Error('next debe ser el id de otro diálogo o null.');
+          if (choices.length && next !== null) throw new Error('Un diálogo con choices debe declarar next en cada decisión.');
+          return { id: entry.id, priority, once, entryPoint, autoClose, oncePerDay, cooldownGroup, choices, next, trigger: validateTrigger(entry.trigger), text: entry.text.trim() };
         });
         const states = globalThis.BehaviorCore.validateStates(template.states === undefined ? defaults.find(sample => sample.id === template.id)?.states : template.states);
+        for (const entry of story) if (entry.next !== null && !entryIds.has(entry.next)) throw new Error(`Destino ${entry.next} inexistente en ${template.id}.`);
         for (const entry of story) for (const choice of entry.choices) if (choice.next !== null && !entryIds.has(choice.next)) throw new Error(`Destino ${choice.next} inexistente en ${template.id}.`);
         const mapBindings = template.mapBindings ?? {};
         if (!record(mapBindings) || Object.keys(mapBindings).length > 50) throw new Error('mapBindings inválido.');
@@ -439,7 +462,7 @@
         const last = relation.lastDialogue === undefined ? null : relation.lastDialogue;
         if (last !== null && (!last || !validId(last.storyId) || !validId(last.entryId) || !Number.isSafeInteger(last.tick) || last.tick < 0)) throw new Error('Último diálogo inválido.');
         const active = relation.activeDialogue ?? null;
-        if (active !== null && (!record(active) || !validId(active.storyId) || !validId(active.entryId))) throw new Error('Escena activa inválida.');
+        if (active !== null && (!record(active) || (active.storyId !== null && !validId(active.storyId)) || (active.entryId !== null && !validId(active.entryId)))) throw new Error('Escena activa inválida.');
         const decisions = relation.decisions ?? [];
         if (!Array.isArray(decisions) || decisions.length > 2000 || decisions.some(item => !item || !validId(item.storyId) || !validId(item.entryId) || !validId(item.choiceId) || !Number.isSafeInteger(item.tick) || item.tick < 0)) throw new Error('Historial de decisiones inválido.');
         return { userId: relation.userId, affinity: relation.affinity, seenEntries, lastDialogue: last === null ? null : { storyId: last.storyId, entryId: last.entryId, tick: last.tick }, activeDialogue:active === null ? null : {storyId:active.storyId,entryId:active.entryId}, decisions:decisions.map(item => ({storyId:item.storyId,entryId:item.entryId,choiceId:item.choiceId,tick:item.tick})) };
@@ -492,7 +515,7 @@
         const seen = relation.seenEntries.some(item => item.storyId === npc.storyId && item.entryId === entry.id);
         if (!seen && relation.seenEntries.length >= 2000) throw new Error('El historial de este usuario alcanzó su límite.');
         const ref = {storyId:npc.storyId,entryId:entry.id,lastTick:tick};
-        return { ...relation, seenEntries: seen ? relation.seenEntries.map(item => item.storyId === npc.storyId && item.entryId === entry.id ? ref : item) : [...relation.seenEntries,ref], lastDialogue: { storyId: npc.storyId, entryId: entry.id, tick }, activeDialogue:entry.choices.length ? {storyId:npc.storyId,entryId:entry.id} : null };
+        return { ...relation, seenEntries: seen ? relation.seenEntries.map(item => item.storyId === npc.storyId && item.entryId === entry.id ? ref : item) : [...relation.seenEntries,ref], lastDialogue: { storyId: npc.storyId, entryId: entry.id, tick }, activeDialogue:{storyId:npc.storyId,entryId:entry.id} };
       }) };
     }
     globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue, validateTrigger, matches, validateClock, clockAt });
@@ -672,26 +695,26 @@
         return { ...globalThis.StoryCore.validateProfile(npc), mapPoints, id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, objective, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status, interactionPaused, storyState } };
       });
     }
-    function nextStep(map, start, target, occupied) {
-      if (occupied.has(key(target))) return null;
-      const startIndex = start.y * map.width + start.x, goal = target.y * map.width + target.x;
+    function nextStep(map, start, target, occupied, adjacent = false) {
+      if (!adjacent && occupied.has(key(target))) return null;
+      const startIndex = start.y * map.width + start.x;
       const parents = new Int32Array(map.width * map.height).fill(-1);
       const queue = [startIndex]; parents[startIndex] = startIndex;
+      let goal = -1;
       for (let cursor = 0; cursor < queue.length; cursor++) {
-        const index = queue[cursor];
-        if (index === goal) break;
-        const x = index % map.width, y = Math.floor(index / map.width);
-        for (const position of [{ x: x + 1, y }, { x, y: y + 1 }, { x: x - 1, y }, { x, y: y - 1 }]) {
-          if (!isFloor(map, position) || occupied.has(key(position))) continue;
+        const index = queue[cursor], x = index % map.width, y = Math.floor(index / map.width);
+        if (adjacent ? Math.abs(x-target.x)+Math.abs(y-target.y) === 1 : x === target.x && y === target.y) { goal=index; break; }
+        for (const position of [{x:x+1,y},{x,y:y+1},{x:x-1,y},{x,y:y-1}]) {
+          if (!isFloor(map,position) || occupied.has(key(position))) continue;
           const next = position.y * map.width + position.x;
           if (parents[next] !== -1) continue;
           parents[next] = index; queue.push(next);
         }
       }
-      if (parents[goal] === -1) return null;
+      if (goal === -1) return null;
       let step = goal;
       while (parents[step] !== startIndex && step !== startIndex) step = parents[step];
-      return { x: step % map.width, y: Math.floor(step / map.width) };
+      return {x:step % map.width,y:Math.floor(step / map.width)};
     }
     function complete(npc) {
       npc.runtime.actionIndex++;
@@ -737,6 +760,15 @@
       for (const npc of npcs) {
         if (!npc.enabled) { npc.runtime.status = 'disabled'; continue; }
         if (npc.runtime.interactionPaused) { npc.runtime.status = 'interacting'; continue; }
+        const soughtUser = npc.objective?.type === 'user' ? globalThis.EntityCore.resolve(current,npc.objective) : null;
+        if (soughtUser) {
+          occupied.delete(key(npc.position));
+          const step = nextStep(map,npc.position,soughtUser.position,occupied,true);
+          if (step) { npc.position=step; npc.runtime.status='moving'; }
+          else npc.runtime.status='blocked';
+          occupied.add(key(npc.position));
+          continue; // Preserve itinerary and partially completed waits while seeking a user.
+        }
         if (!npc.itinerary.length) { npc.runtime.status = 'idle'; continue; }
         const action = npc.itinerary[npc.runtime.actionIndex];
         if (!action) { npc.runtime.status = 'finished'; continue; }
@@ -813,7 +845,7 @@
         for (const user of knownUsers) npc = globalThis.StoryCore.ensureRelation(npc, user.id);
         for (const relation of npc.relations) {
           const active = relation.activeDialogue;
-          if (active && (active.storyId !== npc.storyId || !storyTemplates.find(template => template.id === active.storyId)?.story.some(entry => entry.id === active.entryId && entry.choices.length) || !npc.runtime.interactionPaused || npc.objective?.type !== 'user' || npc.objective.id !== relation.userId)) throw new Error(`Escena activa incompatible con ${npc.name}.`);
+          if (active && (active.storyId !== npc.storyId || (active.entryId !== null && !storyTemplates.find(template => template.id === active.storyId)?.story.some(entry => entry.id === active.entryId)) || !npc.runtime.interactionPaused || npc.objective?.type !== 'user' || npc.objective.id !== relation.userId)) throw new Error(`Escena activa incompatible con ${npc.name}.`);
         }
         return npc;
       });
@@ -843,12 +875,12 @@
       const itinerary = [{type:'moveTo',target:mapPoints.patrol},{type:'wait',ticks:3},{type:'moveTo',target:mapPoints.home},{type:'wait',ticks:2}];
       const relations = [...(valid.simulation.player ? [valid.simulation.player] : []),...valid.simulation.users].map(user => ({userId:user.id,affinity:template?.initialAffinity ?? 0}));
       const created = addNpc(valid, {id, name, position, storyId, mapPoints, itinerary, stats:template?.initialStats, relations, objective:null, enabled:true, loop:true});
-      return replaceNpcs(created, created.simulation.npcs.map(npc => npc.id === id ? globalThis.BehaviorCore.applyToNpc(created.simulation, npc, created.simulation.storyTemplates.find(template => template.id === npc.storyId)) : npc));
+      return activateInteractions(replaceNpcs(created, created.simulation.npcs.map(npc => npc.id === id ? globalThis.BehaviorCore.applyToNpc(created.simulation, npc, created.simulation.storyTemplates.find(template => template.id === npc.storyId)) : npc)));
     }
     function setNpcObjective(world, npcId, objective) {
       const valid = validateWorld(world);
       if (!valid.simulation.npcs.some(npc => npc.id === npcId)) throw new Error('NPC no encontrado.');
-      return replaceNpcs(valid, valid.simulation.npcs.map(npc => npc.id === npcId ? { ...npc, objective, relations:npc.relations.map(relation => ({...relation,activeDialogue:null})) } : npc));
+      return activateInteractions(replaceNpcs(valid, valid.simulation.npcs.map(npc => npc.id === npcId ? { ...npc, objective, relations:npc.relations.map(relation => ({...relation,activeDialogue:null})) } : npc)));
     }
     function updateNpcProfile(world, npcId, changes) {
       const valid = validateWorld(world);
@@ -888,20 +920,62 @@
       if (npc.objective !== null && (npc.objective.type !== 'user' || npc.objective.id !== userId)) throw new Error('El NPC tiene otro objetivo. Libéralo antes de iniciar esta conversación.');
       return npc;
     }
+    function getDialogue(world, userId) {
+      if (!world) return null;
+      for (const npc of world.simulation.npcs) {
+        const relation = npc.relations.find(relation => relation.userId === userId && relation.activeDialogue);
+        if (!relation) continue;
+        const active = relation.activeDialogue;
+        const entry = world.simulation.storyTemplates.find(template => template.id === active.storyId)?.story.find(entry => entry.id === active.entryId) ?? null;
+        return {npc,relation,entry};
+      }
+      return null;
+    }
+    function interactionTarget(world,userId,preferredNpcId = null) {
+      if (!world) return null;
+      const user = globalThis.EntityCore.resolve(world.simulation,{type:'user',id:userId});
+      if (!user) return null;
+      const active = getDialogue(world,userId);
+      if (active) return active.npc;
+      return world.simulation.npcs.filter(npc => npc.enabled && Math.abs(npc.position.x-user.position.x)+Math.abs(npc.position.y-user.position.y) === 1 && (npc.objective === null || (npc.objective.type === 'user' && npc.objective.id === userId)))
+        .sort((a,b) => Number(b.objective !== null)-Number(a.objective !== null) || Number(b.id === preferredNpcId)-Number(a.id === preferredNpcId) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0] ?? null;
+    }
     function talk(world, npcId, userId) {
       const valid = validateWorld(world), npc = conversation(valid,npcId,userId);
-      const relation = npc.relations.find(relation => relation.userId === userId);
-      const template = valid.simulation.storyTemplates.find(template => template.id === npc.storyId);
-      const active = relation?.activeDialogue;
-      const entry = (active?.storyId === npc.storyId ? template?.story.find(entry => entry.id === active.entryId && entry.choices.length) : null) ?? globalThis.StoryCore.eligibleEntries(valid.simulation.storyTemplates,npc,userId,valid.simulation)[0] ?? null;
+      const existing = getDialogue(valid,userId);
+      if (existing && existing.npc.id !== npcId) throw new Error('Termina primero la conversación actual.');
+      if (existing) return {world:valid,entry:existing.entry};
+      const entry = globalThis.StoryCore.eligibleEntries(valid.simulation.storyTemplates,npc,userId,valid.simulation)[0] ?? null;
       const speaking = {...npc,objective:{type:'user',id:userId},runtime:{...npc.runtime,interactionPaused:true,status:'interacting'}};
-      let updated = entry ? globalThis.StoryCore.recordDialogue(speaking,userId,entry,valid.simulation.tick) : speaking;
-      if (entry?.autoClose) updated = closeDialogue(updated);
+      const updated = entry ? globalThis.StoryCore.recordDialogue(speaking,userId,entry,valid.simulation.tick) : {...speaking,relations:speaking.relations.map(relation => relation.userId === userId ? {...relation,activeDialogue:{storyId:npc.storyId,entryId:null}} : relation)};
       return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry};
+    }
+    function activateInteractions(world) {
+      let current = validateWorld(world);
+      for (const npc of current.simulation.npcs) {
+        if (!npc.enabled || npc.objective?.type !== 'user' || getDialogue(current,npc.objective.id)) continue;
+        const user = globalThis.EntityCore.resolve(current.simulation,npc.objective);
+        if (user && Math.abs(npc.position.x-user.position.x)+Math.abs(npc.position.y-user.position.y) === 1) current = talk(current,npc.id,user.id).world;
+      }
+      return current;
+    }
+    function endDialogue(world,npcId,userId,entryId) {
+      const valid = validateWorld(world), active = getDialogue(valid,userId);
+      if (!active || active.npc.id !== npcId || active.relation.activeDialogue.entryId !== entryId) throw new Error('Esta conversación ya no está activa.');
+      return replaceNpcs(valid,valid.simulation.npcs.map(npc => npc.id === npcId ? closeDialogue(npc) : npc));
+    }
+    function continueDialogue(world,npcId,userId,entryId) {
+      const valid = validateWorld(world), npc = conversation(valid,npcId,userId), active = getDialogue(valid,userId);
+      if (!active || active.npc.id !== npcId || active.relation.activeDialogue.entryId !== entryId) throw new Error('Este diálogo ya no está activo.');
+      if (active.entry?.choices.length) throw new Error('Debes elegir una de las respuestas.');
+      const next = active.entry?.next ? valid.simulation.storyTemplates.find(template => template.id === npc.storyId).story.find(entry => entry.id === active.entry.next) : null;
+      const updated = next ? globalThis.StoryCore.recordDialogue(npc,userId,next,valid.simulation.tick) : closeDialogue(npc);
+      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:next};
     }
     function chooseDialogue(world, npcId, userId, entryId, choiceId) {
       const valid = validateWorld(world), npc = conversation(valid,npcId,userId);
       const relation = npc.relations.find(relation => relation.userId === userId), active = relation?.activeDialogue;
+      if (getDialogue(valid,userId)?.npc.id !== npcId) throw new Error('Termina primero la conversación actual.');
       if (!npc.runtime.interactionPaused || npc.objective?.id !== userId || active?.storyId !== npc.storyId || active?.entryId !== entryId) throw new Error('Esta decisión ya no está activa.');
       const template = valid.simulation.storyTemplates.find(template => template.id === npc.storyId);
       const entry = template?.story.find(entry => entry.id === entryId), choice = entry?.choices.find(choice => choice.id === choiceId);
@@ -912,7 +986,7 @@
       for (const [key,delta] of Object.entries(choice.effects.stats ?? {})) Object.defineProperty(stats,key,{value:clamp((Object.hasOwn(stats,key) ? stats[key] : 0)+delta),enumerable:true,configurable:true});
       let updated = {...npc,stats,relations:npc.relations.map(item => item.userId === userId ? {...item,affinity:clamp(item.affinity+(choice.effects.relationship?.affinity ?? 0)),decisions:[...(item.decisions ?? []),{storyId:npc.storyId,entryId,choiceId,tick:valid.simulation.tick}].slice(-2000)} : item)};
       if (next) updated = globalThis.StoryCore.recordDialogue(updated,userId,next,valid.simulation.tick);
-      if (!next || !next.choices.length) updated = closeDialogue(updated);
+      if (!next) updated = closeDialogue(updated);
       return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:next};
     }
 
@@ -920,12 +994,12 @@
       const valid = validateWorld(world);
       if (valid.simulation.tick === Number.MAX_SAFE_INTEGER) throw new Error('Se alcanzó el límite de ticks.');
       const controlled = globalThis.BehaviorCore.apply({...valid.simulation,tick:valid.simulation.tick+1});
-      return { ...valid, simulation: npcCore.advance(valid, {...controlled,tick:valid.simulation.tick}) };
+      return activateInteractions({ ...valid, simulation: npcCore.advance(valid, {...controlled,tick:valid.simulation.tick}) });
     }
     function movePlayer(world, direction) {
       const valid = validateWorld(world);
       const result = globalThis.PlayerCore.move(valid, valid.simulation, direction);
-      return { world: { ...valid, simulation: result.simulation }, moved: result.moved, reason: result.reason };
+      return { world: activateInteractions({ ...valid, simulation: result.simulation }), moved: result.moved, reason: result.reason };
     }
     function deserializeMap(text) {
       if (typeof text !== 'string' || text.length > 2_000_000) throw new Error('El archivo excede el límite de 2 MB.');
@@ -937,7 +1011,7 @@
       TILE: terrain.TILE, validateMap: validateWorld,
       generateMap: options => validateWorld(terrain.generateMap(options)),
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
-      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk, chooseDialogue, createNpcFromTemplate
+      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk, chooseDialogue, continueDialogue, endDialogue, getDialogue, interactionTarget, activateInteractions, createNpcFromTemplate
     });
   })();
   </script>
@@ -1099,7 +1173,87 @@
     let profileSelection = '';
     let profileDirty = false;
     let storiesEditorDirty = false;
-    let choiceSignature = '';
+    const dialogueSignatures = new Map();
+    let shownConversation = '';
+    let conversationWasOpen = false;
+    function acceptDialogueResult(result) {
+      state.currentMap = result.world; profileDirty = false;
+      if (!editorDirty) syncEditor();
+      render();
+      if (persist()) message(result.entry ? 'Diálogo guardado. La conversación continúa.' : 'Conversación terminada. El NPC retomará su rutina.');
+    }
+    function renderDialogueActions(containerId,map,npc,userId,activeEntry,activeRef) {
+      const signature = JSON.stringify([map?.id,npc?.id,userId,activeRef,activeEntry?.choices,activeEntry?.next]);
+      const container = $(containerId);
+      if (dialogueSignatures.get(containerId) !== signature) {
+        container.replaceChildren();
+        if (activeRef) {
+          const options = activeEntry?.choices.length ? activeEntry.choices : [{id:null,text:activeEntry?.next ? 'Continuar' : 'Terminar'}];
+          const npcId = npc.id, entryId = activeRef.entryId;
+          for (const option of options) {
+            const button = document.createElement('button');
+            button.type = 'button'; button.textContent = option.text;
+            button.addEventListener('click', () => {
+              try {
+                const result = option.id === null ? core.continueDialogue(state.currentMap,npcId,userId,entryId) : core.chooseDialogue(state.currentMap,npcId,userId,entryId,option.id);
+                acceptDialogueResult(result);
+              } catch (error) { message(error.message,true); }
+            });
+            container.append(button);
+          }
+        }
+        dialogueSignatures.set(containerId,signature);
+      }
+      const user = map ? globalThis.EntityCore.resolve(map.simulation,{type:'user',id:userId}) : null;
+      const adjacent = npc && user && Math.abs(npc.position.x-user.position.x)+Math.abs(npc.position.y-user.position.y) === 1;
+      for (const button of container.children) button.disabled = !npc?.enabled || !adjacent || !npc.runtime.interactionPaused || npc.objective?.type !== 'user' || npc.objective.id !== userId;
+    }
+    function exitConversation() {
+      const userId = state.currentMap?.simulation.player?.id;
+      const active = core.getDialogue(state.currentMap,userId);
+      if (!active) return;
+      try {
+        acceptDialogueResult({world:core.endDialogue(state.currentMap,active.npc.id,userId,active.relation.activeDialogue.entryId),entry:null});
+      } catch (error) { message(error.message,true); }
+    }
+    function renderConversation(map) {
+      const userId = map?.simulation.player?.id, active = core.getDialogue(map,userId);
+      const open = Boolean(active);
+      $('conversation-panel').hidden = !open;
+      const target = core.interactionTarget(map,userId,$('objective-npc').value);
+      $('interact').disabled = !target;
+      $('interaction-hint').textContent = active ? `Conversando con ${active.npc.name}.` : target ? `E o espacio · Hablar con ${target.name}` : 'Acércate a un NPC para conversar (arriba, abajo, izquierda o derecha).';
+      if (!active) {
+        shownConversation = '';
+        if (conversationWasOpen) $('viewport').focus();
+        conversationWasOpen = false;
+        return;
+      }
+      $('conversation-speaker').textContent = active.npc.name;
+      $('conversation-text').textContent = active.entry?.text ?? 'No tengo nada más que decir por ahora.';
+      renderDialogueActions('conversation-actions',map,active.npc,userId,active.entry,active.relation.activeDialogue);
+      const hasChoices = Boolean(active.entry?.choices.length);
+      const unavailable = [...$('conversation-actions').children].every(button => button.disabled);
+      $('conversation-exit').hidden = !hasChoices && !unavailable;
+      const signature = JSON.stringify([map.id,active.npc.id,userId,active.relation.activeDialogue.entryId]);
+      if (shownConversation !== signature) {
+        const first = [...$('conversation-actions').children].find(button => !button.disabled);
+        (first ?? $('conversation-exit')).focus();
+        shownConversation = signature;
+      }
+      conversationWasOpen = true;
+    }
+    function playerInteract() {
+      const userId = state.currentMap?.simulation.player?.id;
+      const active = core.getDialogue(state.currentMap,userId);
+      if (active) { renderConversation(state.currentMap); return; }
+      const target = core.interactionTarget(state.currentMap,userId,$('objective-npc').value);
+      if (!target) { message('Acércate a un NPC para conversar.'); return; }
+      try { acceptDialogueResult(core.talk(state.currentMap,target.id,userId)); }
+      catch (error) { message(error.message,true); }
+    }
+    $('interact').addEventListener('click',playerInteract);
+    $('conversation-exit').addEventListener('click',exitConversation);
     function syncStoriesEditor() {
       $('stories-json').value = JSON.stringify(state.currentMap?.simulation.storyTemplates ?? [], null, 2);
       storiesEditorDirty = false;
@@ -1141,7 +1295,7 @@
       const adjacent = npc && user && Math.abs(npc.position.x - user.position.x) + Math.abs(npc.position.y - user.position.y) === 1;
       const otherObjective = npc?.objective && (npc.objective.type !== 'user' || npc.objective.id !== userId);
       $('talk').disabled = !npc || !user || !npc.enabled || !adjacent || Boolean(otherObjective);
-      $('story-proximity').textContent = npc && user ? (adjacent ? 'Estás junto al NPC. Habla y elige una respuesta. Al terminar una escena con decisiones, retomará su rutina; Liberar objetivo permite interrumpirla.' : 'Acércate a una celda junto al NPC para conversar.') : 'Necesitas un NPC y un usuario para conversar.';
+      $('story-proximity').textContent = npc && user ? (adjacent ? 'Estás junto al NPC. Pulsa E, espacio o Hablar para conversar. Elige una respuesta o usa Continuar/Terminar. Terminar libera su objetivo y permite retomar la rutina.' : 'Acércate a una celda junto al NPC para conversar.') : 'Necesitas un NPC y un usuario para conversar.';
       const entries = npc ? globalThis.StoryCore.eligibleEntries(templates, npc, userId, simulation) : [];
       $('story-available').textContent = `Diálogos habilitados: ${entries.length ? entries.map(entry => entry.id).join(', ') : 'ninguno'}. Se elige la mayor prioridad; en empate, el primero del arreglo.`;
       const last = relation?.lastDialogue;
@@ -1150,27 +1304,7 @@
       $('dialogue-speaker').textContent = lastEntry ? npc.name : '';
       const active = relation?.activeDialogue;
       const activeEntry = active?.storyId === npc?.storyId ? activeTemplate?.story.find(entry => entry.id === active.entryId) : null;
-      const signatureChoices = JSON.stringify([map?.id,npc?.id,userId,activeEntry?.id,activeEntry?.choices]);
-      if (choiceSignature !== signatureChoices) {
-        $('dialogue-choices').replaceChildren();
-        for (const choice of activeEntry?.choices ?? []) {
-          const button = document.createElement('button');
-          button.type = 'button'; button.textContent = choice.text;
-          const npcId = npc.id, selectedUserId = userId, entryId = activeEntry.id;
-          button.addEventListener('click', () => {
-            try {
-              const result = core.chooseDialogue(state.currentMap,npcId,selectedUserId,entryId,choice.id);
-              state.currentMap = result.world; profileDirty = false;
-              if (!editorDirty) syncEditor();
-              render();
-              if (persist()) message(result.entry?.choices.length ? 'Decisión guardada. La conversación continúa.' : 'Escena terminada. La decisión quedó guardada; su rutina continúa con los ticks.');
-            } catch (error) { message(error.message,true); }
-          });
-          $('dialogue-choices').append(button);
-        }
-        choiceSignature = signatureChoices;
-      }
-      for (const button of $('dialogue-choices').children) button.disabled = !adjacent || !npc?.enabled || !npc?.runtime.interactionPaused || Boolean(otherObjective);
+      renderDialogueActions('dialogue-choices',map,npc,userId,activeEntry,active);
       $('story-history').textContent = relation ? `Afinidad con ${userId}: ${relation.affinity} · Felicidad del NPC: ${npc.stats.happiness} · Entradas vistas con este NPC: ${relation.seenEntries.length}` : 'Cada usuario conserva su propia relación e historial.';
     }
     $('story-user').addEventListener('change', () => { stopSimulation(); profileDirty = false; renderStory(state.currentMap); });
@@ -1195,10 +1329,7 @@
     $('talk').addEventListener('click', () => {
       try {
         const result = core.talk(state.currentMap, $('objective-npc').value, $('story-user').value);
-        state.currentMap = result.world;
-        if (!editorDirty) syncEditor();
-        render();
-        if (persist()) message(result.entry ? `Diálogo activado: ${result.entry.id}.` : 'Ningún diálogo cumple sus condiciones. El NPC sigue en interacción hasta liberar su objetivo.');
+        acceptDialogueResult(result);
       } catch (error) { message(error.message, true); }
     });
     $('stories-json').addEventListener('input', () => { storiesEditorDirty = true; });
@@ -1237,7 +1368,7 @@
         state.currentMap = core.setNpcObjective(state.currentMap, $('objective-npc').value, objective);
         if (!editorDirty) syncEditor();
         render();
-        if (persist()) message(objective === null ? 'Objetivo liberado. El NPC retomará su itinerario en el siguiente tick.' : 'Objetivo asignado. Al quedar junto a él, el NPC pausará su itinerario.');
+        if (persist()) message(objective === null ? 'Objetivo liberado. El NPC retomará su itinerario en el siguiente tick.' : 'Objetivo asignado. El NPC buscará al jugador e iniciará la conversación al llegar a su lado.');
       } catch (error) { message(error.message, true); }
     }
     $('objective-npc').addEventListener('change', () => { renderObjectives(state.currentMap); renderStory(state.currentMap); });
@@ -1267,12 +1398,14 @@
       if (cafe) { $('cafe-x').value = cafe.position.x; $('cafe-y').value = cafe.position.y; }
       $('cafe-status').textContent = cafe ? `Café Lumbre · (${cafe.position.x}, ${cafe.position.y}). Coordenada guardada en este terreno. Marca C en la vista de texto; un personaje puede cubrirla.` : 'Deja ambas coordenadas vacías para elegir suelo cercano, o indica una celda libre. La escena se guarda con el terreno.';
       $('player-position').textContent = player ? `Jugador · x: ${player.position.x}, y: ${player.position.y}` : 'Sin jugador: genera o carga un terreno con suelo libre.';
-      for (const direction of ['north', 'south', 'west', 'east']) $(`player-${direction}`).disabled = !player;
+      const inConversation = Boolean(core.getDialogue(map,player?.id));
+      for (const direction of ['north', 'south', 'west', 'east']) $(`player-${direction}`).disabled = !player || inConversation;
       $('tick-label').textContent = `Tick ${map?.simulation.tick ?? 0} · ${map?.simulation.npcs.length ?? 0} NPC`;
       $('npc-state').textContent = JSON.stringify(map?.simulation.npcs ?? [], null, 2);
       renderObjectives(map);
       renderStory(map);
       renderNpcCreation(map);
+      renderConversation(map);
       $('save').disabled = $('export').disabled = !map;
       $('map').hidden = !map || $('view').value !== 'tiles';
       $('text-map').hidden = !map || $('view').value !== 'text';
@@ -1324,7 +1457,7 @@
     }
     function activate(map) {
       stopSimulation();
-      state.currentMap = core.validateMap(map);
+      state.currentMap = core.activateInteractions(core.validateMap(map));
       $('name').value = map.name; $('seed').value = map.seed;
       $('width').value = map.width; $('height').value = map.height;
       $('cafe-x').value = $('cafe-y').value = '';
@@ -1348,7 +1481,7 @@
       catch { message('La simulación continúa, pero no se pudo actualizar la representación.', true); }
     }
     function movePlayer(direction) {
-      if (!state.currentMap) return;
+      if (!state.currentMap || core.getDialogue(state.currentMap,state.currentMap.simulation.player?.id)) return;
       try {
         const result = core.movePlayer(state.currentMap, direction);
         if (!result.moved) {
@@ -1366,12 +1499,38 @@
     const movementKeys = new Map([['ArrowUp', 'north'], ['ArrowDown', 'south'], ['ArrowLeft', 'west'], ['ArrowRight', 'east'], ['w', 'north'], ['s', 'south'], ['a', 'west'], ['d', 'east']]);
     document.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !state.currentMap?.simulation.player) return;
-      const target = event.target;
+      const target = event.target, key = event.key?.toLowerCase();
+      const active = core.getDialogue(state.currentMap,state.currentMap.simulation.player.id);
+      if (active) {
+        if (event.key === 'Escape') { event.preventDefault(); if (!event.repeat) exitConversation(); return; }
+        if (event.key === 'Tab') {
+          const buttons = [...$('conversation-actions').children].filter(button => !button.disabled);
+          if (!$('conversation-exit').hidden) buttons.push($('conversation-exit'));
+          if (buttons.length) {
+            const index = buttons.indexOf(document.activeElement);
+            const next = event.shiftKey ? (index <= 0 ? buttons.length-1 : index-1) : (index+1) % buttons.length;
+            event.preventDefault(); buttons[next].focus();
+          }
+          return;
+        }
+        if (key === 'e' || event.key === ' ') {
+          if (event.repeat) { event.preventDefault(); return; }
+          if (event.key === ' ' && target?.closest?.('button')) return; // Native keyboard activation.
+          event.preventDefault();
+          if (!active.entry?.choices.length) [...$('conversation-actions').children].find(button => !button.disabled)?.click();
+          return;
+        }
+        if (movementKeys.has(event.key) || movementKeys.has(key)) event.preventDefault();
+        return;
+      }
       if (target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
-      const direction = movementKeys.get(event.key) ?? movementKeys.get(event.key?.toLowerCase());
+      if (key === 'e' || event.key === ' ') {
+        if (event.key === ' ' && target?.closest?.('button, a, [role="button"]')) return;
+        event.preventDefault(); if (!event.repeat) playerInteract(); return;
+      }
+      const direction = movementKeys.get(event.key) ?? movementKeys.get(key);
       if (!direction) return;
-      event.preventDefault();
-      movePlayer(direction);
+      event.preventDefault(); movePlayer(direction);
     });
     for (const direction of ['north', 'south', 'west', 'east']) {
       $(`player-${direction}`).addEventListener('click', () => { movePlayer(direction); $('viewport').focus(); });
@@ -1495,7 +1654,7 @@
       const candidate = new globalThis.TerrainPersistence.TerrainRepository(globalThis.localStorage);
       const restored = candidate.load();
       repository = candidate; state = restored;
-      if (state.currentMap) { activate(state.currentMap); message('Último terreno restaurado desde el guardado local.'); }
+      if (state.currentMap) { activate(state.currentMap); persist(); message('Último terreno restaurado desde el guardado local.'); }
     } catch {
       // Do not overwrite an unreadable or incompatible existing save.
       message('No se pudo leer el guardado local. Se ha conservado intacto. Puedes generar o importar y exportar JSON; el guardado local está desactivado en esta sesión.', true);
