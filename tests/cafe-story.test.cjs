@@ -1,8 +1,8 @@
 // node tests/cafe-story.test.cjs — no browser, dependencies or real-time timers.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.html'),'utf8');
+const {html,load:loadGame}=require('./helpers/load-game.cjs');
 const ctx=vm.createContext({});
-for(const match of html.matchAll(/<script id="([^"]+)">([\s\S]*?)<\/script>/g))if(match[1]!=='terrain-ui')vm.runInContext(match[2],ctx);
+loadGame(ctx);
 const W=ctx.WorldCore,S=ctx.StoryCore,plain=x=>JSON.parse(JSON.stringify(x));
 const C={NPC_ID:'vera',STORY_ID:'barista-lumbre'};
 const terrain={formatVersion:1,id:'map',name:'Café',seed:'test',generator:'manual',createdAt:'2026-12-01T00:00:00Z',width:24,height:18,tiles:Array(24*18).fill('rock')};

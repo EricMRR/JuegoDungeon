@@ -1,6 +1,6 @@
 // node tests/cafe-ui.test.cjs — UI commands with a minimal DOM adapter.
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
-const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.html'),'utf8');
+const {html,load:loadGame}=require('./helpers/load-game.cjs');
 function start(data=new Map(), blocked=false) {
   const elements=new Map();
   function element(id) {
@@ -16,7 +16,7 @@ function start(data=new Map(), blocked=false) {
   const document={addEventListener:(event,handler)=>documentEvents[event]=handler,getElementById:id=>elements.get(id),createElement:()=>element('link'),body:element('body')};
   const timers=new Map();let timerId=0;
   const context=vm.createContext({document,localStorage:storage,setInterval:fn=>{timers.set(++timerId,fn);return timerId;},clearInterval:id=>timers.delete(id),Option:class {constructor(text,value){this.text=text;this.value=value;}},Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},setTimeout:fn=>fn()});
-  for(const match of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))vm.runInContext(match[1],context);
+  loadGame(context,true);
   const fire=async(id,event='click')=>elements.get(id).events[event]({preventDefault(){}});
   return {context,elements,fire,data,timers,documentEvents,state:()=>JSON.parse(data.get('juego.terrain.v1'))};
 }

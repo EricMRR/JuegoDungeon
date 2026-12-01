@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Juego — 0.0.3</title>
+  <link rel="stylesheet" href="src/0.0.3/presentation/styles.css">
+</head>
+<body>
+  <header><h1>Juego <small>0.0.3</small></h1><span class="muted">Explorador de terrenos</span></header>
+  <main id="app">
+    <aside>
+      <section>
+        <h2>Nuevo terreno</h2>
+        <form id="generate-form">
+          <label>Nombre<input id="name" maxlength="80" value="Terreno 01" required></label>
+          <label>Semilla<input id="seed" maxlength="128" placeholder="Vacía para una semilla aleatoria"></label>
+          <button id="random-seed" type="button" disabled class="seed-action">Nueva semilla</button>
+          <div class="row">
+            <label>Ancho<input id="width" type="number" min="24" max="120" value="64" required></label>
+            <label>Alto<input id="height" type="number" min="18" max="80" value="40" required></label>
+          </div>
+          <button id="generate" class="primary" type="submit" disabled>Generar terreno</button>
+        </form>
+        <p class="muted"><small>Salas y pasillos conectados. La misma semilla y dimensiones producen el mismo terreno.</small></p>
+      </section>
+      <section>
+        <h2>Plantillas extra</h2>
+        <label>Plantilla<select id="extra-template" disabled><option value="">Selecciona una plantilla</option></select></label>
+        <button id="load-extra-template" type="button" disabled>Cargar</button>
+        <p id="extra-template-status" class="muted"><small>Genera o carga un terreno para añadir plantillas.</small></p>
+      </section>
+      <section>
+        <h2>Lugares y reloj</h2>
+        <p id="world-clock">Día 1 · 08:00</p>
+        <p id="map-places" class="muted">El generador ubicará los lugares al crear el terreno.</p>
+        <p class="muted"><small>Los lugares pertenecen al mapa. Crea personajes con Agregar NPC y elige su plantilla; puedes usar la misma para varios personajes.</small></p>
+        <p class="muted"><small>Un tick equivale a 10 minutos del mundo con el reloj inicial. El tiempo avanza con la simulación; conversar y moverte no consumen ticks.</small></p>
+      </section>
+      <section>
+        <h2>Terrenos guardados</h2>
+        <label>Seleccionar terreno<select id="saved-maps"><option value="">Sin terrenos guardados</option></select></label>
+        <button id="load" type="button" disabled>Cargar seleccionado</button>
+        <div class="actions"><button id="import" type="button" disabled>Importar JSON</button></div>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <p class="muted"><small>Los mapas guardados quedan en este navegador. Exporta un JSON para conservarlos fuera de él o trasladarlos.</small></p>
+      </section>
+    </aside>
+    <div>
+      <section>
+        <div class="viewbar">
+          <div><h2 id="map-title">Sin terreno</h2><p id="map-meta" class="muted">Genera uno o importa un archivo JSON.</p></div>
+          <label>Vista<select id="view" disabled><option value="tiles">Superior</option><option value="text">Texto</option><option value="none">Sin representación</option></select></label>
+        </div>
+        <div id="viewport" class="viewport" tabindex="0" aria-label="Zona de juego" aria-describedby="player-help">
+          <canvas id="map" role="img" aria-label="Mapa del terreno" hidden></canvas>
+          <pre id="text-map" aria-label="Mapa del terreno en texto" hidden></pre>
+          <p id="empty" class="muted">El mundo comienza aquí.</p>
+        </div>
+        <div class="player-controls">
+          <div class="direction-pad" role="group" aria-label="Mover jugador">
+            <button id="player-north" type="button" aria-label="Mover arriba" disabled>↑</button>
+            <button id="player-west" type="button" aria-label="Mover a la izquierda" disabled>←</button>
+            <button id="player-south" type="button" aria-label="Mover abajo" disabled>↓</button>
+            <button id="player-east" type="button" aria-label="Mover a la derecha" disabled>→</button>
+          </div>
+          <div><strong id="player-position">Sin jugador</strong><p id="player-help" class="player-help muted">Muévete con las flechas o WASD. Cada pulsación avanza una celda. Junto a un NPC, pulsa E o espacio para conversar.</p></div>
+        </div>
+        <div class="actions"><button id="interact" type="button" disabled>Interactuar (E / espacio)</button></div>
+        <p id="interaction-hint" role="status">Acércate a un NPC para conversar.</p>
+        <p class="legend"><span class="legend-player"></span>Jugador (@) &nbsp; <span class="legend-cafe"></span>Café (C) &nbsp; <span class="legend-npc"></span>NPC (N) &nbsp; <span class="legend-rock"></span>Roca (#) &nbsp; <span class="legend-floor"></span>Suelo transitable (.)</p>
+        <div class="actions"><button id="save" type="button" disabled>Guardar terreno</button><button id="export" type="button" disabled>Exportar JSON</button></div>
+      </section>
+      <section>
+        <h2>NPC y simulación</h2>
+        <p class="muted"><small>Cada tick procesa el arreglo completo. Los NPC avanzan una celda por tick, esperan o reintentan si están bloqueados. No hay avance mientras el archivo está cerrado.</small></p>
+        <div class="simulation-toolbar">
+          <button id="run" type="button" disabled>Iniciar</button>
+          <button id="step" type="button" disabled>Avanzar un tick</button>
+          <button id="step-hour" type="button" disabled>Avanzar una hora</button>
+          <span id="tick-label">Tick 0 · 0 NPC</span>
+        </div>
+        <p class="muted"><small>Modo automático: un tick cada 500 ms mientras el navegador ejecuta la página. Al cargar, la simulación comienza en pausa.</small></p>
+        <label class="toggle"><input id="show-npcs" type="checkbox" checked>Mostrar NPC en el mapa</label>
+        <div class="row">
+          <label>Nombre del nuevo NPC<input id="new-npc-name" maxlength="80" placeholder="Opcional: NPC 1, NPC 2…" disabled></label>
+          <label>Plantilla del nuevo NPC<select id="new-npc-template" disabled><option value="">Selecciona una plantilla</option></select></label>
+        </div>
+        <p id="new-npc-description" class="small-text muted">Genera o carga un terreno para elegir la plantilla.</p>
+        <div class="actions"><button id="add-npc" type="button" disabled>Agregar NPC</button></div>
+        <h3 class="section-subtitle">Interacción por objetivo</h3>
+        <label>NPC<select id="objective-npc" disabled><option value="">Sin NPC</option></select></label>
+        <div class="actions">
+          <button id="objective-player" type="button" disabled>Fijar jugador como objetivo</button>
+          <button id="objective-clear" type="button" disabled>Liberar objetivo (null)</button>
+        </div>
+        <p id="objective-status" role="status">Agrega un NPC para probar la interacción.</p>
+        <p class="muted"><small>Un objetivo de tipo usuario hace que el NPC lo busque. Al estar al lado (arriba, abajo, izquierda o derecha), comienza la conversación y pausa su itinerario. Terminar o salir libera el objetivo; los otros encuentros conservan el itinerario y respetan las colisiones. NPC en interacción: violeta.</small></p>
+        <details>
+          <summary>Editar arreglo NPC (JSON)</summary>
+          <label>NPC del mundo activo<textarea id="npc-json" spellcheck="false" disabled>[]</textarea></label>
+          <p class="muted"><small>Acciones: moveTo con target {x,y}, y wait con ticks. objective: null o {"type":"user","id":"player"}; también admite type "npc" u "object" con su id. Aplicar reemplaza el arreglo; si omites runtime, el itinerario comienza desde su primera acción. mapPoints vincula los puntos de las rutas a este mapa. Las plantillas con states controlan el itinerario al cambiar de estado. Las posiciones y destinos deben estar en suelo transitable. Editar pausa la simulación.</small></p>
+          <button id="apply-npcs" type="button" disabled>Aplicar arreglo JSON</button>
+        </details>
+        <details><summary>Estado actual de los NPC</summary><pre id="npc-state">[]</pre></details>
+      </section>
+      <section>
+        <h2>Historia del NPC seleccionado</h2>
+        <p id="story-npc-name" class="muted">Selecciona o agrega un NPC.</p>
+        <p id="narrative-state" class="narrative-state-color">Estado narrativo: sin NPC.</p>
+        <p id="narrative-route" class="route-description muted"></p>
+        <p class="muted"><small>Los estados se reevalúan en cada tick. La ruta y el objetivo se aplican al entrar en un estado, sin reiniciar el itinerario en cada tick. Una interacción ya iniciada aplaza cualquier cambio hasta liberar el objetivo.</small></p>
+        <form id="profile-form">
+          <label>Plantilla de historia<select id="story-template" disabled><option value="">Sin historia</option></select></label>
+          <label>Usuario de la relación<select id="story-user" disabled><option value="">Sin usuarios</option></select></label>
+          <div class="row">
+            <label>Felicidad del NPC<input id="npc-happiness" type="number" min="0" max="100" step="any" value="20" required disabled></label>
+            <label>Afinidad con este usuario<input id="user-affinity" type="number" min="0" max="100" step="any" value="0" required disabled></label>
+          </div>
+          <button id="apply-profile" type="submit" disabled>Guardar estadísticas y relación</button>
+        </form>
+        <p class="muted"><small>Estos controles permiten definir y probar los datos. Las decisiones pueden cambiar felicidad y afinidad. Puedes usar estos campos para probar otras situaciones. Las estadísticas pertenecen al NPC; afinidad e historial pertenecen a su relación con cada usuario.</small></p>
+        <p id="story-proximity" class="muted">Necesitas un NPC y un usuario para conversar.</p>
+        <button id="talk" type="button" disabled>Hablar con NPC</button>
+        <p id="dialogue-speaker"></p>
+        <p id="dialogue-output" aria-live="polite">Todavía no has conversado con este NPC como este usuario.</p>
+        <div id="dialogue-choices" role="group" aria-label="Decisiones de la conversación"></div>
+        <p id="story-history" class="muted">Cada usuario conserva su propia relación e historial.</p>
+        <details>
+          <summary>Condiciones e historias compartidas (JSON)</summary>
+          <p id="story-available" class="muted">Diálogos habilitados: ninguno.</p>
+          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats, relationship, clock.hour (0–23) y location {id,radius} con AND y rangos inclusivos. choices declara decisiones con id, text, next (id o null) y effects {stats:{happiness:5},relationship:{affinity:4}}; los efectos son variaciones y se limitan a 0–100. entryPoint:false reserva un nodo para continuaciones. next en una entrada sin choices enlaza la siguiente línea y muestra Continuar; sin next muestra Terminar. Toda línea espera confirmación, incluso las plantillas antiguas con autoClose. oncePerDay y cooldownGroup limitan una escena diaria por relación. mapBindings asocia puntos de ruta con lugares del mundo al crear un NPC. Un id de objeto fija un punto exacto; {objectId:"cafe-lumbre",radius:2,minRadius:0} reserva un puesto cercano por instancia. spawnPoint indica el punto donde aparece; home permite asignarle una casa. {{npc.name}} y {{user.name}} insertan los nombres en los diálogos sin duplicar la plantilla. initialStats e initialAffinity definen sus valores al crear una instancia; no sustituyen el progreso de instancias existentes. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. states define los estados narrativos: id, name, trigger, priority, route, loop y objective. Cada punto de route admite {point:"home",waitTicks:2}, {point:"patrol"} o {x:10,y:8}; home y patrol se asignan en el mapa a cada instancia. objective admite null o una referencia; {type:"user",id:"$user"} usa al usuario que cumple el trigger. Si varios usuarios califican se prioriza el objetivo actual, luego el más cercano y su id como desempate; userId limita un estado a un usuario concreto. Las rutas deben ser transitables y alcanzables en el mapa. Cambiar una plantilla actualiza a todos los NPC que la usan en el siguiente tick, conservando las interacciones activas.</small></p>
+          <label>Plantillas de historia<textarea id="stories-json" spellcheck="false" disabled>[]</textarea></label>
+          <button id="apply-stories" type="button" disabled>Aplicar plantillas JSON</button>
+        </details>
+      </section>
+      <p id="status" role="status" aria-live="polite">JavaScript todavía no se ha iniciado. Si este aviso permanece en la vista previa de ChatGPT, abre index-0.0.3.html junto con la carpeta src en Firefox, Chrome o Edge para utilizar los controles.</p>
+      <noscript><p>Esta vista no ejecuta JavaScript. Abre este HTML junto con la carpeta src en un navegador con JavaScript habilitado para generar, guardar y cargar terrenos.</p></noscript>
+    </div>
+  </main>
+  <div id="conversation-panel" class="conversation-overlay" role="dialog" aria-modal="true" aria-labelledby="conversation-speaker" aria-describedby="conversation-text" hidden>
+    <section class="conversation-card" tabindex="-1" id="conversation-card">
+      <p class="conversation-label muted">CONVERSACIÓN</p>
+      <h2 id="conversation-speaker"></h2>
+      <p id="conversation-text" aria-live="polite"></p>
+      <div id="conversation-actions" role="group" aria-label="Respuestas al NPC"></div>
+      <button id="conversation-exit" type="button">Salir de la conversación</button>
+      <p id="conversation-help" class="muted">Si la simulación está iniciada, el resto del mundo sigue su curso. Usa Tab y Enter para elegir; Escape permite salir.</p>
+    </section>
+  </div>
+  <footer class="muted">El terreno se conserva como datos, independientemente de la vista elegida. El último mundo activo y sus NPC se restauran al volver a abrir, con la simulación en pausa.</footer>
+
+  <!-- Orden explícito: catálogo, dominio, generación, simulación y adaptadores. -->
+  <script defer id="v003-0" src="src/0.0.3/stories/catalog.js"></script>
+  <script defer id="v003-1" src="src/0.0.3/stories/templates/guardian-del-umbral.js"></script>
+  <script defer id="v003-2" src="src/0.0.3/stories/templates/cartografa.js"></script>
+  <script defer id="v003-3" src="src/0.0.3/stories/templates/barista-lumbre.js"></script>
+  <script defer id="v003-4" src="src/0.0.3/stories/templates/encuadernador-cartas.js"></script>
+  <script defer id="v003-5" src="src/0.0.3/world/terrain.js"></script>
+  <script defer id="v003-6" src="src/0.0.3/generation/terrain.js"></script>
+  <script defer id="v003-7" src="src/0.0.3/world/entities.js"></script>
+  <script defer id="v003-8" src="src/0.0.3/simulation/clock.js"></script>
+  <script defer id="v003-9" src="src/0.0.3/stories/engine.js"></script>
+  <script defer id="v003-10" src="src/0.0.3/simulation/behavior.js"></script>
+  <script defer id="v003-11" src="src/0.0.3/world/npcs.js"></script>
+  <script defer id="v003-12" src="src/0.0.3/simulation/npc-tick.js"></script>
+  <script defer id="v003-13" src="src/0.0.3/world/player.js"></script>
+  <script defer id="v003-14" src="src/0.0.3/world/state.js"></script>
+  <script defer id="v003-15" src="src/0.0.3/generation/npc-factory.js"></script>
+  <script defer id="v003-16" src="src/0.0.3/generation/new-game.js"></script>
+  <script defer id="v003-17" src="src/0.0.3/generation/extra-preparation.js"></script>
+  <script defer id="v003-18" src="src/0.0.3/stories/interactions.js"></script>
+  <script defer id="v003-19" src="src/0.0.3/simulation/tick.js"></script>
+  <script defer id="v003-20" src="src/0.0.3/api.js"></script>
+  <script defer id="v003-21" src="src/0.0.3/persistence/world-repository.js"></script>
+  <script defer id="v003-22" src="src/0.0.3/presentation/map-renderer.js"></script>
+  <script defer id="v003-23" src="src/0.0.3/presentation/app.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // node tests/npc-interaction.test.cjs — all interactions run without DOM or rendering.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.html'),'utf8'),ctx=vm.createContext({});
-for(const match of html.matchAll(/<script id="([^"]+)">([\s\S]*?)<\/script>/g))if(match[1]!=='terrain-ui')vm.runInContext(match[2],ctx);
+const {html,load:loadGame}=require('./helpers/load-game.cjs');const ctx=vm.createContext({});
+loadGame(ctx);
 const W=ctx.WorldCore,plain=x=>JSON.parse(JSON.stringify(x));
 const terrain={formatVersion:1,id:'map',name:'Interaction',seed:'test',generator:'manual',createdAt:'2026-12-01T00:00:00Z',width:24,height:18,tiles:Array(24*18).fill('rock')};
 for(let y=1;y<17;y++)for(let x=1;x<23;x++)terrain.tiles[y*24+x]='floor';
