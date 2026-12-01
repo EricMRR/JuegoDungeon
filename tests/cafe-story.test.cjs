@@ -3,24 +3,21 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.html'),'utf8');
 const ctx=vm.createContext({});
 for(const match of html.matchAll(/<script id="([^"]+)">([\s\S]*?)<\/script>/g))if(match[1]!=='terrain-ui')vm.runInContext(match[2],ctx);
-const W=ctx.WorldCore,C=ctx.CafeCore,S=ctx.StoryCore,plain=x=>JSON.parse(JSON.stringify(x));
+const W=ctx.WorldCore,S=ctx.StoryCore,plain=x=>JSON.parse(JSON.stringify(x));
+const C={NPC_ID:'vera',STORY_ID:'barista-lumbre'};
 const terrain={formatVersion:1,id:'map',name:'Café',seed:'test',generator:'manual',createdAt:'2026-12-01T00:00:00Z',width:24,height:18,tiles:Array(24*18).fill('rock')};
 for(let y=1;y<17;y++)for(let x=1;x<23;x++)terrain.tiles[y*24+x]='floor';
-const empty=W.validateMap(terrain),baseline=W.serializeMap(empty);
-const cafe={x:6,y:4};
-let world=C.setup(empty,cafe);
+const generated=W.validateMap(terrain),cafe={x:6,y:4};
+const empty=W.validateMap({...generated,simulation:{...generated.simulation,objects:[{id:'cafe-lumbre',name:'Café Lumbre',kind:'cafe',position:cafe},{id:'despensa-lumbre',name:'Despensa',kind:'storage',position:{x:7,y:4}}]}}),baseline=W.serializeMap(empty);
+let world=W.createNpcFromTemplate(empty,{id:C.NPC_ID,name:'Vera',storyId:C.STORY_ID});
 const npc=w=>w.simulation.npcs.find(n=>n.id===C.NPC_ID),rel=(w,id='player')=>npc(w).relations.find(r=>r.userId===id);
 const near=(w,userId='player')=>W.validateMap({...w,simulation:{...w.simulation,player:{...w.simulation.player,position:userId==='player'?{x:5,y:4}:{x:1,y:1}},users:userId==='player'?[]:[{id:userId,name:userId,position:{x:5,y:4}}],npcs:w.simulation.npcs.map(n=>n.id===C.NPC_ID?{...n,position:cafe}:n)}});
 const speak=(w,id='player')=>W.talk(w,C.NPC_ID,id);
 const pick=(w,entry,choice,id='player')=>W.chooseDialogue(w,C.NPC_ID,id,entry,choice);
-assert.equal(W.serializeMap(empty),baseline,'setup must not mutate its input');
+assert.equal(W.serializeMap(empty),baseline,'creating an instance must not mutate its input');
 assert.deepEqual(plain(npc(world).mapPoints.cafe),cafe);
 assert.equal(npc(world).stats.happiness,55);assert.equal(rel(world).affinity,5);
 assert.equal(npc(world).runtime.storyState.stateId,'trabajando');
-assert.equal(W.serializeMap(C.setup(world,cafe)),W.serializeMap(world),'setup is idempotent');
-assert.throws(()=>C.setup(world,{x:7,y:4}));
-assert.throws(()=>C.setup(empty,{x:0,y:0}));assert.throws(()=>C.setup(empty,{x:1.5,y:2}));
-assert.throws(()=>C.setup(empty,empty.simulation.player.position));
 assert.equal(W.serializeMap(W.deserializeMap(W.serializeMap(world))),W.serializeMap(world));
 // It walks to work through real logical ticks; no renderer is loaded.
 for(let i=0;i<30 && JSON.stringify(npc(world).position)!==JSON.stringify(cafe);i++)world=W.advanceTick(world);
@@ -89,17 +86,17 @@ const edited=W.replaceStoryTemplates(multi,multi.simulation.storyTemplates.map(t
 assert.equal(rel(edited,'guest').activeDialogue,null);assert.equal(npc(edited).objective,null);
 // A second instance resolves the café binding, while keeping its own home/stats/history.
 const second=W.createNpcFromTemplate(sameDay,{id:'barista-2',name:'Alma',storyId:C.STORY_ID});
-assert.deepEqual(plain(second.simulation.npcs[1].mapPoints.cafe),cafe);assert.equal(second.simulation.npcs[1].stats.happiness,55);assert.equal(second.simulation.npcs[1].relations[0].affinity,5);assert.equal(second.simulation.npcs[1].relations[0].decisions.length,0);
+assert.notDeepEqual(plain(second.simulation.npcs[1].mapPoints.cafe),plain(npc(sameDay).mapPoints.cafe));assert.equal(second.simulation.npcs[1].stats.happiness,55);assert.equal(second.simulation.npcs[1].relations[0].affinity,5);assert.equal(second.simulation.npcs[1].relations[0].decisions.length,0);
 // Reject malformed story graphs/effects/triggers/configuration before changing a world.
-const badTemplate=mutate=>{const t=plain(C.template());mutate(t);return [...empty.simulation.storyTemplates,t];};
+const badTemplate=mutate=>{const t=plain(empty.simulation.storyTemplates.find(template=>template.id===C.STORY_ID));mutate(t);return empty.simulation.storyTemplates.map(template=>template.id===C.STORY_ID?t:template);};
 for(const mutate of [t=>t.story[0].choices[0].next='missing',t=>t.story[0].choices[0].effects.stats.happiness=101,t=>t.story[0].choices.push(t.story[0].choices[0]),t=>t.story[0].trigger.clock.hour.max=24,t=>t.story[0].trigger.location.radius=-1])assert.throws(()=>W.replaceStoryTemplates(empty,badTemplate(mutate)));
 for(const clock of [{startMinute:1440,minutesPerTick:10},{startMinute:0,minutesPerTick:0},{startMinute:0,minutesPerTick:1.5}])assert.throws(()=>W.validateMap({...empty,simulation:{...empty.simulation,clock}}));
-const disconnected=plain(terrain);for(let y=0;y<18;y++)disconnected.tiles[y*24+10]='rock';
-assert.throws(()=>C.setup(W.validateMap(disconnected),{x:12,y:4}));
-// Random maps: café coordinates remain floor cells and survive export/load unchanged.
+// Random maps already contain their café before any character is created.
 for(let i=0;i<30;i++){
- const map=C.setup(W.generateMap({id:'seed-'+i,name:'test',seed:'cafe-'+i,width:24,height:18,createdAt:terrain.createdAt}));
- assert.equal(map.tiles[npc(map).mapPoints.cafe.y*map.width+npc(map).mapPoints.cafe.x],'floor');
- assert.deepEqual(plain(npc(W.deserializeMap(W.serializeMap(map))).mapPoints.cafe),plain(npc(map).mapPoints.cafe));
+ const map=W.generateMap({id:'seed-'+i,name:'test',seed:'cafe-'+i,width:24,height:18,createdAt:terrain.createdAt});
+ const place=map.simulation.objects.find(object=>object.kind==='cafe');
+ assert.equal(map.simulation.npcs.length,0);
+ assert.equal(map.tiles[place.position.y*map.width+place.position.x],'floor');
+ assert.deepEqual(plain(W.deserializeMap(W.serializeMap(map)).simulation.objects),plain(map.simulation.objects));
 }
 console.log('Café sin representación: coordenada y horario diario, ramas y efectos, rutinas por ánimo/relación, decisiones aisladas por usuario, pausa/reanudación, persistencia, límites diarios, validación y 30 mapas aleatorios: correcto.');
