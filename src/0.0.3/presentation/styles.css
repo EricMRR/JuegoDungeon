@@ -63,3 +63,6 @@
 .narrative-state-color { color:#a4dfba; }
 .route-description { font-size:13px;overflow-wrap:anywhere; }
 .conversation-label { margin:0 0 6px;font-size:12px; }
+
+.viewer-link { color:#a4dfba; font-size:13px; white-space:nowrap; }
+header { flex-wrap:wrap; }
