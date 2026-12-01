@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Juego — Espejo 3D</title>
+  <link rel="stylesheet" href="src/0.0.3/presentation/3d/styles.css">
+</head>
+<body>
+  <header>
+    <div><p class="eyebrow">JUEGO · 0.0.3</p><h1>Espejo 3D</h1><p>El mismo mundo. Otra cámara.</p></div>
+    <a href="index-0.0.3.html" target="_blank" rel="noopener">Abrir vista superior ↗</a>
+  </header>
+  <main>
+    <section class="world-panel">
+      <div class="world-heading"><div><h2 id="world-name">Sin mundo activo</h2><p id="world-meta">Abre la vista superior y genera o carga una partida.</p></div><span class="badge">Solo lectura</span></div>
+      <div class="toolbar" role="group" aria-label="Cámara 3D">
+        <button id="frame-world" type="button" disabled>Ver todo</button>
+        <button id="focus-player" type="button" disabled>Centrar jugador</button>
+        <button id="zoom-in" type="button" aria-label="Acercar cámara" disabled>＋</button>
+        <button id="zoom-out" type="button" aria-label="Alejar cámara" disabled>−</button>
+        <button id="rotate-left" type="button" aria-label="Girar cámara a la izquierda" disabled>↶</button>
+        <button id="rotate-right" type="button" aria-label="Girar cámara a la derecha" disabled>↷</button>
+      </div>
+      <div id="scene-container" class="scene-container">
+        <canvas id="scene" tabindex="0" aria-label="Representación tridimensional del mundo. Arrastra para girar y usa la rueda para acercar." hidden></canvas>
+        <div id="scene-labels" class="scene-labels" aria-hidden="true"></div>
+        <p id="empty-scene" class="empty-scene">El mundo que guardes en la vista superior aparecerá aquí.</p>
+        <p id="gpu-error" class="gpu-error" role="alert" hidden></p>
+      </div>
+      <p class="camera-help">Arrastra para girar · Rueda para zoom · Mayús + arrastrar para desplazar · En pantalla táctil, arrastra para girar y usa ＋/− para zoom.</p>
+      <div class="view-options">
+        <label><input id="show-npcs" type="checkbox" checked> Mostrar NPC</label>
+        <label><input id="show-names" type="checkbox" checked> Mostrar nombres</label>
+      </div>
+      <p class="legend"><span class="player-key">●</span> Jugador <span class="npc-key">●</span> NPC <span class="interaction-key">●</span> En conversación <span class="place-key">■</span> Lugares</p>
+    </section>
+    <aside>
+      <section><h2>Mundo en vivo</h2><p id="world-clock" class="clock">—</p><p id="tick-label">Sin ticks recibidos.</p><p id="sync-status" role="status">Leyendo el mundo guardado…</p><button id="refresh" type="button">Actualizar</button><p class="muted">Este visor no ejecuta ticks ni guarda cambios. La vista superior controla la partida.</p></section>
+      <section><h2>Personajes</h2><label>Observar NPC<select id="selected-npc"><option value="">Sin NPC</option></select></label><button id="focus-npc" type="button" disabled>Centrar personaje</button><p id="npc-summary" class="details">Sin personaje seleccionado.</p></section>
+      <section><h2>Lugares</h2><p id="places" class="details">Sin lugares.</p><h2>Plantillas cargadas</h2><p id="templates" class="details">Sin plantillas.</p></section>
+    </aside>
+  </main>
+  <footer>Abre ambas vistas desde el mismo sitio y navegador para compartir el almacenamiento. Si la simulación de la vista superior está en pausa, este mundo también lo estará.</footer>
+  <noscript>Este visor necesita JavaScript y un navegador compatible con WebGL.</noscript>
+  <script defer src="src/0.0.3/stories/catalog.js"></script>
+  <script defer src="src/0.0.3/stories/templates/guardian-del-umbral.js"></script>
+  <script defer src="src/0.0.3/stories/templates/cartografa.js"></script>
+  <script defer src="src/0.0.3/stories/templates/barista-lumbre.js"></script>
+  <script defer src="src/0.0.3/stories/templates/encuadernador-cartas.js"></script>
+  <script defer src="src/0.0.3/world/terrain.js"></script>
+  <script defer src="src/0.0.3/generation/terrain.js"></script>
+  <script defer src="src/0.0.3/world/entities.js"></script>
+  <script defer src="src/0.0.3/simulation/clock.js"></script>
+  <script defer src="src/0.0.3/stories/engine.js"></script>
+  <script defer src="src/0.0.3/simulation/behavior.js"></script>
+  <script defer src="src/0.0.3/world/npcs.js"></script>
+  <script defer src="src/0.0.3/simulation/npc-tick.js"></script>
+  <script defer src="src/0.0.3/world/player.js"></script>
+  <script defer src="src/0.0.3/world/state.js"></script>
+  <script defer src="src/0.0.3/generation/npc-factory.js"></script>
+  <script defer src="src/0.0.3/generation/new-game.js"></script>
+  <script defer src="src/0.0.3/generation/extra-preparation.js"></script>
+  <script defer src="src/0.0.3/stories/interactions.js"></script>
+  <script defer src="src/0.0.3/simulation/tick.js"></script>
+  <script defer src="src/0.0.3/api.js"></script>
+  <script defer src="src/0.0.3/persistence/world-repository.js"></script>
+  <script defer src="src/0.0.3/presentation/3d/scene.js"></script>
+  <script defer src="src/0.0.3/presentation/3d/camera.js"></script>
+  <script defer src="src/0.0.3/presentation/3d/renderer.js"></script>
+  <script defer src="src/0.0.3/presentation/3d/app.js"></script>
+</body>
+</html>
