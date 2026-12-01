@@ -107,7 +107,12 @@
         </div>
         <p class="muted"><small>Modo automático: un tick cada 500 ms mientras el navegador ejecuta la página. Al cargar, la simulación comienza en pausa.</small></p>
         <label class="toggle"><input id="show-npcs" type="checkbox" checked>Mostrar NPC en el mapa</label>
-        <div class="actions"><button id="add-npc" type="button" disabled>Agregar NPC de ejemplo</button></div>
+        <div class="row">
+          <label>Nombre del nuevo NPC<input id="new-npc-name" maxlength="80" placeholder="Opcional: NPC 1, NPC 2…" disabled></label>
+          <label>Plantilla del nuevo NPC<select id="new-npc-template" disabled><option value="">Selecciona una plantilla</option></select></label>
+        </div>
+        <p id="new-npc-description" class="muted" style="font-size:13px">Genera o carga un terreno para elegir la plantilla.</p>
+        <div class="actions"><button id="add-npc" type="button" disabled>Agregar NPC</button></div>
         <h3 style="font-size:15px">Interacción por objetivo</h3>
         <label>NPC<select id="objective-npc" disabled><option value="">Sin NPC</option></select></label>
         <div class="actions">
@@ -119,7 +124,7 @@
         <details>
           <summary>Editar arreglo NPC (JSON)</summary>
           <label>NPC del mundo activo<textarea id="npc-json" spellcheck="false" disabled>[]</textarea></label>
-          <p class="muted"><small>Acciones: moveTo con target {x,y}, y wait con ticks. objective: null o {"type":"user","id":"player"}; también admite type "npc" u "object" con su id. Aplicar reemplaza el arreglo; si omites runtime, el itinerario comienza desde su primera acción. Las posiciones y destinos deben estar en suelo transitable. Editar pausa la simulación.</small></p>
+          <p class="muted"><small>Acciones: moveTo con target {x,y}, y wait con ticks. objective: null o {"type":"user","id":"player"}; también admite type "npc" u "object" con su id. Aplicar reemplaza el arreglo; si omites runtime, el itinerario comienza desde su primera acción. mapPoints vincula los puntos de las rutas a este mapa. Las plantillas con states controlan el itinerario al cambiar de estado. Las posiciones y destinos deben estar en suelo transitable. Editar pausa la simulación.</small></p>
           <button id="apply-npcs" type="button" disabled>Aplicar arreglo JSON</button>
         </details>
         <details><summary>Estado actual de los NPC</summary><pre id="npc-state">[]</pre></details>
@@ -127,6 +132,9 @@
       <section>
         <h2>Historia del NPC seleccionado</h2>
         <p id="story-npc-name" class="muted">Selecciona o agrega un NPC.</p>
+        <p id="narrative-state" style="color:#a4dfba">Estado narrativo: sin NPC.</p>
+        <p id="narrative-route" class="muted" style="font-size:13px;overflow-wrap:anywhere"></p>
+        <p class="muted"><small>Los estados se reevalúan en cada tick. La ruta y el objetivo se aplican al entrar en un estado, sin reiniciar el itinerario en cada tick. Una interacción ya iniciada aplaza cualquier cambio hasta liberar el objetivo.</small></p>
         <form id="profile-form">
           <label>Plantilla de historia<select id="story-template" disabled><option value="">Sin historia</option></select></label>
           <label>Usuario de la relación<select id="story-user" disabled><option value="">Sin usuarios</option></select></label>
@@ -144,7 +152,7 @@
         <details>
           <summary>Condiciones e historias compartidas (JSON)</summary>
           <p id="story-available" class="muted">Diálogos habilitados: ninguno.</p>
-          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats y relationship con AND y rangos inclusivos. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. Cambiar una plantilla actualiza a todos los NPC que la usan.</small></p>
+          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats y relationship con AND y rangos inclusivos. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. states define los estados narrativos: id, name, trigger, priority, route, loop y objective. Cada punto de route admite {point:"home",waitTicks:2}, {point:"patrol"} o {x:10,y:8}; home y patrol se asignan en el mapa a cada instancia. objective admite null o una referencia; {type:"user",id:"$user"} usa al usuario que cumple el trigger. Si varios usuarios califican se prioriza el objetivo actual, luego el más cercano y su id como desempate; userId limita un estado a un usuario concreto. Las rutas deben ser transitables y alcanzables en el mapa. Cambiar una plantilla actualiza a todos los NPC que la usan en el siguiente tick, conservando las interacciones activas.</small></p>
           <label>Plantillas de historia<textarea id="stories-json" spellcheck="false" disabled>[]</textarea></label>
           <button id="apply-stories" type="button" disabled>Aplicar plantillas JSON</button>
         </details>
@@ -270,6 +278,19 @@
         { id: 'reserva', priority: 0, once: false, trigger: {}, text: 'Todavía vigilo el umbral. Hay cosas que solo puedo contar cuando conozco mejor a quien escucha.' }
       ]
     }];
+    defaults[0].states = [
+      { id: 'patrullando', name: 'Patrullando el umbral', priority: 0, trigger: {}, route: [{point:'patrol',waitTicks:3},{point:'home',waitTicks:2}], loop: true, objective: null },
+      { id: 'descansando', name: 'Descansando en casa', priority: 100, trigger: {stats:{happiness:{min:0,max:19}}}, route: [{point:'home',waitTicks:5}], loop: true, objective: null },
+      { id: 'amistoso', name: 'Esperando a alguien de confianza', priority: 50, trigger: {stats:{happiness:{min:20,max:100}},relationship:{affinity:{min:10,max:100}}}, route: [{point:'home',waitTicks:2}], loop: true, objective: {type:'user',id:'$user'} }
+    ];
+    defaults.push({ id: 'cartografa', name: 'Cartógrafa errante', story: [
+      {id:'presentacion',priority:0,once:false,trigger:{},text:'Dibujo este laberinto para que nadie vuelva a perderse. Mis mapas empiezan en el lugar al que siempre puedo regresar.'},
+      {id:'confianza',priority:20,once:false,trigger:{relationship:{affinity:{min:16,max:100}}},text:'Confío en ti para comprobar mis rutas. Cuando termine el siguiente croquis, te esperaré en nuestro punto de encuentro.'}
+    ], states: [
+      {id:'explorando',name:'Explorando el mapa',priority:0,trigger:{},route:[{point:'patrol',waitTicks:1},{point:'home',waitTicks:1}],loop:true,objective:null},
+      {id:'dibujando',name:'Dibujando en casa',priority:100,trigger:{stats:{happiness:{min:0,max:19}}},route:[{point:'home',waitTicks:6}],loop:true,objective:null},
+      {id:'compartiendo',name:'Esperando a su compañero',priority:50,trigger:{stats:{happiness:{min:20,max:100}},relationship:{affinity:{min:16,max:100}}},route:[{point:'home',waitTicks:1}],loop:true,objective:{type:'user',id:'$user'}}
+    ] });
     const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
     const score = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -292,7 +313,9 @@
       return trigger;
     }
     function validateTemplates(value) {
-      const templates = value === undefined ? defaults : value;
+      let templates = value === undefined ? defaults : value;
+      // Upgrade only the known pre-states sample registry, preserving every authored dialogue.
+      if (Array.isArray(value) && value.length < 20 && value.some(template => template?.id === DEFAULT_STORY_ID && template.states === undefined) && !value.some(template => template?.id === 'cartografa')) templates = [...value, defaults.find(template => template.id === 'cartografa')];
       if (!Array.isArray(templates) || templates.length > 20) throw new Error('storyTemplates debe ser un arreglo de hasta 20 plantillas.');
       const ids = new Set();
       return templates.map(template => {
@@ -306,7 +329,8 @@
           if (!Number.isInteger(priority) || priority < -1000 || priority > 1000 || typeof once !== 'boolean') throw new Error(`priority u once inválidos en ${entry.id}.`);
           return { id: entry.id, priority, once, trigger: validateTrigger(entry.trigger), text: entry.text.trim() };
         });
-        return { id: template.id, name: template.name.trim(), story };
+        const states = globalThis.BehaviorCore.validateStates(template.states === undefined ? defaults.find(sample => sample.id === template.id)?.states : template.states);
+        return { id: template.id, name: template.name.trim(), story, states };
       });
     }
     function validateProfile(npc) {
@@ -345,11 +369,10 @@
       return { ...npc, relations: [...npc.relations, { userId, affinity: 0, seenEntries: [], lastDialogue: null }] };
     }
     function matches(entry, npc, relation) {
-      if (!relation) return false;
       for (const [group, ranges] of Object.entries(entry.trigger)) {
         const values = group === 'stats' ? npc.stats : relation;
         for (const [key, range] of Object.entries(ranges)) {
-          const value = Object.hasOwn(values, key) ? values[key] : undefined;
+          const value = values && Object.hasOwn(values, key) ? values[key] : undefined;
           if (!score(value) || value < range.min || value > range.max) return false;
         }
       }
@@ -370,7 +393,137 @@
         return { ...relation, seenEntries: seen ? relation.seenEntries : [...relation.seenEntries, { storyId: npc.storyId, entryId: entry.id }], lastDialogue: { storyId: npc.storyId, entryId: entry.id, tick } };
       }) };
     }
-    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue });
+    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue, validateTrigger, matches });
+  })();
+  </script>
+
+  <!-- Estados narrativos: configuran rutas y objetivo al entrar; no controlan la vista. -->
+  <script id="behavior-core">
+  (() => {
+    'use strict';
+    const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+    const point = p => p && Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.y >= 0 && p.x < 120 && p.y < 80;
+    function validateStates(value) {
+      const states = value === undefined ? [] : value;
+      if (!Array.isArray(states) || states.length > 20) throw new Error('states debe ser un arreglo de hasta 20 estados.');
+      const ids = new Set();
+      return states.map(state => {
+        if (!state || !validId(state.id) || ids.has(state.id) || typeof state.name !== 'string' || !state.name.trim() || state.name.length > 80 || !Array.isArray(state.route) || state.route.length > 50) throw new Error('Estado inválido: necesita id único, name, trigger y route (hasta 50 puntos).');
+        ids.add(state.id);
+        const priority = state.priority === undefined ? 0 : state.priority, loop = state.loop === undefined ? true : state.loop;
+        if (!Number.isInteger(priority) || priority < -1000 || priority > 1000 || typeof loop !== 'boolean') throw new Error(`priority o loop inválidos en ${state.id}.`);
+        const route = state.route.map(stop => {
+          const named = stop && Object.hasOwn(stop, 'point');
+          if (!stop || typeof stop !== 'object' || Array.isArray(stop) || (named ? !validId(stop.point) || Object.hasOwn(stop, 'x') || Object.hasOwn(stop, 'y') : !point(stop))) throw new Error(`Punto de ruta inválido en ${state.id}. Usa {point:"home"} o {x,y}.`);
+          const waitTicks = stop.waitTicks === undefined ? 0 : stop.waitTicks;
+          if (!Number.isSafeInteger(waitTicks) || waitTicks < 0 || waitTicks > 1_000_000) throw new Error(`waitTicks inválido en ${state.id}.`);
+          return named ? { point: stop.point, waitTicks } : { x: stop.x, y: stop.y, waitTicks };
+        });
+        const objective = globalThis.NpcCore.validateObjective(state.objective, null);
+        if (objective?.id === '$user' && objective.type !== 'user') throw new Error('$user solo se puede usar con type user.');
+        const userId = state.userId === undefined ? null : state.userId;
+        if (userId !== null && (typeof userId !== 'string' || !userId.trim() || userId.length > 128)) throw new Error(`userId inválido en ${state.id}.`);
+        return { id: state.id, name: state.name.trim(), priority, trigger: globalThis.StoryCore.validateTrigger(state.trigger), userId, route, loop, objective };
+      });
+    }
+    function component(map, start) {
+      const queue = [start], seen = new Set([start.y * map.width + start.x]);
+      for (let cursor = 0; cursor < queue.length; cursor++) {
+        const p = queue[cursor];
+        for (const next of [{x:p.x+1,y:p.y},{x:p.x,y:p.y+1},{x:p.x-1,y:p.y},{x:p.x,y:p.y-1}]) {
+          const index = next.y * map.width + next.x;
+          if (!globalThis.NpcCore.isFloor(map, next) || seen.has(index)) continue;
+          seen.add(index); queue.push(next);
+        }
+      }
+      return queue;
+    }
+    function defaultPoints(map, position, itinerary = [], occupied = new Set()) {
+      const originalTarget = itinerary.find(action => action.type === 'moveTo' && (action.target.x !== position.x || action.target.y !== position.y))?.target;
+      const reachable = component(map, position);
+      const oldTargetReachable = originalTarget && reachable.some(p => p.x === originalTarget.x && p.y === originalTarget.y);
+      const farthest = (oldTargetReachable ? originalTarget : null) ?? reachable.filter(p => !occupied.has(p.y * map.width + p.x)).at(-1) ?? position;
+      return { home: { ...position }, patrol: { ...farthest } };
+    }
+    function validatePoints(value, map, npc) {
+      const points = value === undefined ? defaultPoints(map, npc.position, npc.itinerary) : value;
+      if (!points || typeof points !== 'object' || Array.isArray(points) || Object.keys(points).length > 50) throw new Error(`mapPoints inválido para ${npc.id}.`);
+      const result = {};
+      for (const [name, position] of Object.entries(points)) {
+        if (!validId(name) || !globalThis.NpcCore.isFloor(map, position)) throw new Error(`Punto ${name} inválido para ${npc.id}.`);
+        Object.defineProperty(result, name, { value: { x: position.x, y: position.y }, enumerable: true });
+      }
+      return result;
+    }
+    function validateRuntime(value) {
+      if (value === undefined || value === null) return null;
+      if (!value || !validId(value.templateId) || (value.stateId !== null && !validId(value.stateId)) || (value.userId !== null && (typeof value.userId !== 'string' || !value.userId.trim() || value.userId.length > 128))) throw new Error('Estado narrativo guardado inválido.');
+      return { templateId: value.templateId, stateId: value.stateId, userId: value.userId };
+    }
+    function resolvePoint(npc, stop) {
+      const p = stop.point === undefined ? stop : (Object.hasOwn(npc.mapPoints, stop.point) ? npc.mapPoints[stop.point] : null);
+      if (!p) throw new Error(`Falta mapPoints.${stop.point} en ${npc.name}.`);
+      return { x: p.x, y: p.y };
+    }
+    function validateBindings(map, npcs, templates) {
+      const labels = new Int32Array(map.width * map.height);
+      let label = 0;
+      for (const npc of npcs) {
+        const states = templates.find(template => template.id === npc.storyId)?.states ?? [];
+        if (!states.length) continue;
+        const index = npc.position.y * map.width + npc.position.x;
+        if (!labels[index]) {
+          label++;
+          for (const p of component(map, npc.position)) labels[p.y * map.width + p.x] = label;
+        }
+        const group = labels[index];
+        for (const state of states) {
+          if (state.objective?.type === 'npc' && state.objective.id === npc.id) throw new Error(`El estado ${state.id} no puede fijar al propio NPC como objetivo.`);
+          for (const stop of state.route) {
+            const target = resolvePoint(npc, stop);
+            if (!globalThis.NpcCore.isFloor(map, target) || labels[target.y * map.width + target.x] !== group) throw new Error(`Ruta de ${state.id} incompatible con el mapa para ${npc.name}: (${target.x}, ${target.y}) no es suelo alcanzable.`);
+          }
+        }
+      }
+    }
+    function selectState(simulation, npc, template) {
+      const users = [...(simulation.player ? [simulation.player] : []), ...simulation.users];
+      const distance = user => Math.abs(user.position.x - npc.position.x) + Math.abs(user.position.y - npc.position.y);
+      users.sort((a,b) => Number(npc.objective?.type === 'user' && npc.objective.id === b.id) - Number(npc.objective?.type === 'user' && npc.objective.id === a.id) || distance(a) - distance(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const eligible = [];
+      template.states.forEach((state, order) => {
+        const needsUser = Object.keys(state.trigger.relationship ?? {}).length > 0 || state.objective?.id === '$user' || state.userId !== null;
+        if (needsUser) {
+          const user = users.find(user => (state.userId === null || state.userId === user.id) && globalThis.StoryCore.matches(state, npc, npc.relations.find(relation => relation.userId === user.id)));
+          if (user) eligible.push({ state, order, userId: user.id });
+        } else if (globalThis.StoryCore.matches(state, npc, null)) eligible.push({ state, order, userId: null });
+      });
+      eligible.sort((a,b) => b.state.priority - a.state.priority || a.order - b.order);
+      return eligible[0] ?? null;
+    }
+    function applyToNpc(simulation, npc, template) {
+      if (!npc.enabled || npc.runtime.interactionPaused) return npc;
+      if (!template?.states.length) return npc.runtime.storyState === null ? npc : { ...npc, runtime: { ...npc.runtime, storyState: null } };
+      const selected = selectState(simulation, npc, template);
+      const next = { templateId: template.id, stateId: selected?.state.id ?? null, userId: selected?.userId ?? null };
+      const current = npc.runtime.storyState;
+      if (current?.templateId === next.templateId && current.stateId === next.stateId) {
+        if (current.userId === next.userId) return npc;
+        // A different matching user does not restart an otherwise identical route.
+        if (selected?.state.objective?.id !== '$user') return { ...npc, runtime: { ...npc.runtime, storyState:next } };
+      }
+      const state = selected?.state;
+      const itinerary = (state?.route ?? []).flatMap(stop => {
+        const move = { type: 'moveTo', target: resolvePoint(npc, stop) };
+        return stop.waitTicks ? [move, { type: 'wait', ticks: stop.waitTicks }] : [move];
+      });
+      const objective = state?.objective ? { ...state.objective, id: state.objective.id === '$user' ? selected.userId : state.objective.id } : null;
+      return { ...npc, itinerary, loop: state?.loop ?? false, objective, runtime: { ...npc.runtime, actionIndex: 0, waitTicks: 0, status: itinerary.length ? 'ready' : 'idle', interactionPaused: false, storyState: next } };
+    }
+    function apply(simulation) {
+      return { ...simulation, npcs: simulation.npcs.map(npc => applyToNpc(simulation, npc, simulation.storyTemplates.find(template => template.id === npc.storyId))) };
+    }
+    globalThis.BehaviorCore = Object.freeze({ validateStates, defaultPoints, validatePoints, validateRuntime, validateBindings, apply, applyToNpc });
   })();
   </script>
 
@@ -412,7 +565,9 @@
         const status = !interactionPaused && runtime.status === 'interacting' ? 'ready' : runtime.status;
         const action = itinerary[runtime.actionIndex];
         if (runtime.waitTicks !== 0 && (action?.type !== 'wait' || runtime.waitTicks >= action.ticks)) throw new Error(`Contador de espera inválido para ${npc.id}.`);
-        return { ...globalThis.StoryCore.validateProfile(npc), id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, objective, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status, interactionPaused } };
+        const mapPoints = globalThis.BehaviorCore.validatePoints(npc.mapPoints, map, npc);
+        const storyState = globalThis.BehaviorCore.validateRuntime(runtime.storyState);
+        return { ...globalThis.StoryCore.validateProfile(npc), mapPoints, id: npc.id, name: npc.name.trim(), enabled, position: { x: npc.position.x, y: npc.position.y }, objective, loop, itinerary, runtime: { actionIndex: runtime.actionIndex, waitTicks: runtime.waitTicks, status, interactionPaused, storyState } };
       });
     }
     function nextStep(map, start, target, occupied) {
@@ -491,7 +646,7 @@
       for (const npc of npcs) if (npc.enabled) checkInteraction(npc);
       return { ...simulation, formatVersion: 1, tick: simulation.tick + 1, npcs };
     }
-    globalThis.NpcCore = Object.freeze({ validateNpcs, advance, isFloor });
+    globalThis.NpcCore = Object.freeze({ validateNpcs, advance, isFloor, validateObjective });
   })();
   </script>
 
@@ -555,12 +710,27 @@
         for (const user of knownUsers) npc = globalThis.StoryCore.ensureRelation(npc, user.id);
         return npc;
       });
+      globalThis.BehaviorCore.validateBindings(map, npcs, storyTemplates);
       return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player, users, objects, storyTemplates } };
     }
     function replaceNpcs(world, npcs) {
       return validateWorld({ ...world, simulation: { ...world.simulation, npcs } });
     }
     function addNpc(world, npc) { return replaceNpcs(world, [...world.simulation.npcs, npc]); }
+    function createNpcFromTemplate(world, {id, name, storyId}) {
+      const valid = validateWorld(world);
+      if (valid.simulation.npcs.length >= 100) throw new Error('Se alcanzó el límite de 100 NPC.');
+      if (storyId !== null && !valid.simulation.storyTemplates.some(template => template.id === storyId)) throw new Error('Selecciona una plantilla de historia válida.');
+      const actors = [...valid.simulation.npcs, ...valid.simulation.users, ...(valid.simulation.player ? [valid.simulation.player] : [])];
+      const occupied = new Set(actors.map(actor => actor.position.y * valid.width + actor.position.x));
+      const index = valid.tiles.findIndex((tile, i) => tile === terrain.TILE.FLOOR && !occupied.has(i));
+      if (index < 0) throw new Error('No hay suelo libre para otro NPC.');
+      const position = { x: index % valid.width, y: Math.floor(index / valid.width) };
+      const mapPoints = globalThis.BehaviorCore.defaultPoints(valid, position, [], occupied);
+      const itinerary = [{type:'moveTo',target:mapPoints.patrol},{type:'wait',ticks:3},{type:'moveTo',target:mapPoints.home},{type:'wait',ticks:2}];
+      const created = addNpc(valid, {id, name, position, storyId, mapPoints, itinerary, objective:null, enabled:true, loop:true});
+      return replaceNpcs(created, created.simulation.npcs.map(npc => npc.id === id ? globalThis.BehaviorCore.applyToNpc(created.simulation, npc, created.simulation.storyTemplates.find(template => template.id === npc.storyId)) : npc));
+    }
     function setNpcObjective(world, npcId, objective) {
       const valid = validateWorld(world);
       if (!valid.simulation.npcs.some(npc => npc.id === npcId)) throw new Error('NPC no encontrado.');
@@ -584,7 +754,10 @@
       return replaceNpcs(valid, npcs);
     }
     function replaceStoryTemplates(world, storyTemplates) {
-      return validateWorld({ ...world, simulation: { ...world.simulation, storyTemplates } });
+      const previous = validateWorld(world);
+      const next = validateWorld({ ...previous, simulation: { ...previous.simulation, storyTemplates } });
+      const changed = new Set(next.simulation.storyTemplates.filter(template => JSON.stringify(template.states) !== JSON.stringify(previous.simulation.storyTemplates.find(old => old.id === template.id)?.states)).map(template => template.id));
+      return replaceNpcs(next, next.simulation.npcs.map(npc => changed.has(npc.storyId) ? { ...npc, runtime: { ...npc.runtime, storyState:null } } : npc));
     }
     function talk(world, npcId, userId) {
       const valid = validateWorld(world);
@@ -602,7 +775,8 @@
 
     function advanceTick(world) {
       const valid = validateWorld(world);
-      return { ...valid, simulation: npcCore.advance(valid, valid.simulation) };
+      const controlled = globalThis.BehaviorCore.apply(valid.simulation);
+      return { ...valid, simulation: npcCore.advance(valid, controlled) };
     }
     function movePlayer(world, direction) {
       const valid = validateWorld(world);
@@ -619,7 +793,7 @@
       TILE: terrain.TILE, validateMap: validateWorld,
       generateMap: options => validateWorld(terrain.generateMap(options)),
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
-      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk
+      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk, createNpcFromTemplate
     });
   })();
   </script>
@@ -663,6 +837,24 @@
     let repository = null;
     let timer = null;
     let editorDirty = false;
+    let creationSignature = '';
+    let creationMapId = null;
+    function renderNpcCreation(map) {
+      const templates = map?.simulation.storyTemplates ?? [];
+      const signature = JSON.stringify([map?.id, templates.map(template => [template.id,template.name])]);
+      if (signature !== creationSignature) {
+        const selected = $('new-npc-template').value;
+        const sameMap = creationMapId === map?.id;
+        $('new-npc-template').replaceChildren(new Option('Sin plantilla: itinerario propio', ''));
+        for (const template of templates) $('new-npc-template').add(new Option(template.name, template.id));
+        $('new-npc-template').value = sameMap && (selected === '' || templates.some(template => template.id === selected)) ? selected : (templates[0]?.id ?? '');
+        creationSignature = signature; creationMapId = map?.id;
+      }
+      $('new-npc-template').disabled = $('new-npc-name').disabled = !map;
+      const template = templates.find(template => template.id === $('new-npc-template').value);
+      $('new-npc-description').textContent = template ? `${template.name} · Estados: ${template.states.length ? template.states.map(state => state.name).join(', ') : 'sin estados; conserva un itinerario propio'}.` : 'El NPC tendrá un itinerario propio, sin historia compartida.';
+    }
+
     let storyOptionsSignature = '';
     let profileSelection = '';
     let profileDirty = false;
@@ -698,6 +890,10 @@
         $('user-affinity').value = relation?.affinity ?? 0;
       }
       $('story-npc-name').textContent = npc ? `${npc.name} · ${npc.storyId ?? 'sin historia'}` : 'Selecciona o agrega un NPC.';
+      const activeTemplate = templates.find(template => template.id === npc?.storyId);
+      const activeState = npc?.runtime.storyState?.templateId === activeTemplate?.id ? activeTemplate?.states.find(state => state.id === npc?.runtime.storyState?.stateId) : null;
+      $('narrative-state').textContent = npc ? `Estado narrativo: ${activeState?.name ?? (activeTemplate?.states.length ? 'sin estado activo o pendiente del siguiente tick' : 'itinerario propio')}${npc.runtime.storyState?.userId ? ` · usuario: ${npc.runtime.storyState.userId}` : ''}${npc.runtime.interactionPaused ? ' · pausado por interacción' : ''}` : 'Estado narrativo: sin NPC.';
+      $('narrative-route').textContent = npc ? `Ruta activa: ${npc.itinerary.length ? npc.itinerary.map(action => action.type === 'moveTo' ? `(${action.target.x}, ${action.target.y})` : `esperar ${action.ticks} ticks`).join(' → ') : 'sin desplazamiento'}.` : '';
       for (const id of ['story-user', 'story-template', 'npc-happiness', 'user-affinity', 'apply-profile']) $(id).disabled = !npc || !relation;
       $('stories-json').disabled = $('apply-stories').disabled = !map;
       const user = users.find(user => user.id === userId);
@@ -803,6 +999,7 @@
       $('npc-state').textContent = JSON.stringify(map?.simulation.npcs ?? [], null, 2);
       renderObjectives(map);
       renderStory(map);
+      renderNpcCreation(map);
       $('save').disabled = $('export').disabled = !map;
       $('map').hidden = !map || $('view').value !== 'tiles';
       $('text-map').hidden = !map || $('view').value !== 'text';
@@ -930,31 +1127,16 @@
     $('add-npc').addEventListener('click', () => {
       stopSimulation();
       try {
-        const world = state.currentMap;
-        const occupied = new Set(world.simulation.npcs.map(npc => npc.position.y * world.width + npc.position.x));
-        if (world.simulation.player) occupied.add(world.simulation.player.position.y * world.width + world.simulation.player.position.x);
-        for (const user of world.simulation.users) occupied.add(user.position.y * world.width + user.position.x);
-        const index = world.tiles.findIndex((tile, index) => tile === core.TILE.FLOOR && !occupied.has(index));
-        if (index < 0) throw new Error('No hay suelo libre para otro NPC.');
-        const position = { x: index % world.width, y: Math.floor(index / world.width) };
-        // Select a reachable destination without requiring graphics or assuming connected imported maps.
-        const pending = [position], seen = new Set([index]);
-        for (let cursor = 0; cursor < pending.length; cursor++) {
-          const p = pending[cursor];
-          for (const next of [{x:p.x+1,y:p.y},{x:p.x-1,y:p.y},{x:p.x,y:p.y+1},{x:p.x,y:p.y-1}]) {
-            const nextIndex = next.y * world.width + next.x;
-            if (!globalThis.NpcCore.isFloor(world, next) || seen.has(nextIndex) || occupied.has(nextIndex)) continue;
-            seen.add(nextIndex); pending.push(next);
-          }
-        }
-        const target = pending.at(-1);
-        const npc = { id: identifier(), name: `NPC ${world.simulation.npcs.length + 1}`, enabled: true, position, objective: null, storyId: world.simulation.storyTemplates[0]?.id ?? null, loop: true,
-          itinerary: [{ type: 'moveTo', target }, { type: 'wait', ticks: 3 }, { type: 'moveTo', target: { ...position } }, { type: 'wait', ticks: 2 }] };
-        state.currentMap = core.addNpc(world, npc);
+        const name = $('new-npc-name').value.trim() || `NPC ${state.currentMap.simulation.npcs.length + 1}`;
+        const id = identifier();
+        state.currentMap = core.createNpcFromTemplate(state.currentMap, {id, name, storyId: $('new-npc-template').value || null});
+        $('new-npc-name').value = '';
+        renderObjectives(state.currentMap); $('objective-npc').value = id;
         syncEditor(); render();
-        if (persist()) message(`${npc.name} agregado al arreglo. Pulsa Iniciar o Avanzar un tick.`);
+        if (persist()) message(`${name} agregado con la plantilla elegida. Pulsa Iniciar o Avanzar un tick.`);
       } catch (error) { message(error.message, true); }
     });
+    $('new-npc-template').addEventListener('change', () => renderNpcCreation(state.currentMap));
 
     $('random-seed').addEventListener('click', () => { $('seed').value = identifier(); });
     $('generate-form').addEventListener('submit', event => {
