@@ -45,6 +45,8 @@ world=W.advanceTick(world);assert.equal(S.clockAt(world.simulation).hour,16);
 assert.deepEqual(plain(npc(world).position),cafe,'a scene defers the schedule change');
 result=pick(world,'turno','escuchar');world=result.world;
 assert.equal(result.entry.id,'sueno');assert.equal(rel(world).affinity,15);assert.equal(npc(world).stats.happiness,65);
+assert.equal(rel(world).activeDialogue.entryId,'sueno');
+world=W.continueDialogue(world,C.NPC_ID,'player','sueno').world;
 assert.equal(rel(world).activeDialogue,null);assert.equal(npc(world).objective,null);assert.equal(npc(world).runtime.interactionPaused,false);
 assert.throws(()=>pick(world,'turno','escuchar'));
 world=W.advanceTick(world);assert.equal(npc(world).runtime.storyState.stateId,'en-casa');
@@ -58,12 +60,15 @@ assert(npc(world).itinerary.some(a=>a.type==='moveTo' && a.target.x===npc(world)
 world=near(world);assert.equal(speak(world).entry.id,'otra-manana');
 // One service scene per NPC/user/day; fallback does not farm relationship points.
 let sameDay=pick(pick(speak(arrived).world,'primera-taza','sin-prisa').world,'turno','escuchar').world;
+sameDay=W.continueDialogue(sameDay,C.NPC_ID,'player','sueno').world;
 result=speak(sameDay);assert.equal(result.entry.id,'ocupada');
+result.world=W.continueDialogue(result.world,C.NPC_ID,'player','ocupada').world;
 assert.equal(rel(result.world).affinity,15);assert.equal(npc(result.world).objective,null);
 assert.equal(npc(W.advanceTick(sameDay)).runtime.storyState.stateId,'ilusionada');
 // Impolite choices affect both relationship and shared mood, changing its work state.
 let rude=pick(pick(speak(arrived).world,'primera-taza','rapido').world,'limites','exigir').world;
 assert.equal(npc(rude).stats.happiness,35);assert.equal(rel(rude).affinity,0);
+rude=W.continueDialogue(rude,C.NPC_ID,'player','distancia').world;
 rude=W.advanceTick(rude);assert.equal(npc(rude).runtime.storyState.stateId,'agotada');assert(npc(rude).itinerary.some(a=>a.type==='wait' && a.ticks===8));
 // Personal questions branch separately, with a chance to respect a boundary.
 let privateScene=pick(speak(arrived).world,'primera-taza','libreta').world;
