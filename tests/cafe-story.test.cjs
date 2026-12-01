@@ -7,7 +7,7 @@ const W=ctx.WorldCore,S=ctx.StoryCore,plain=x=>JSON.parse(JSON.stringify(x));
 const C={NPC_ID:'vera',STORY_ID:'barista-lumbre'};
 const terrain={formatVersion:1,id:'map',name:'Café',seed:'test',generator:'manual',createdAt:'2026-12-01T00:00:00Z',width:24,height:18,tiles:Array(24*18).fill('rock')};
 for(let y=1;y<17;y++)for(let x=1;x<23;x++)terrain.tiles[y*24+x]='floor';
-const generated=W.validateMap(terrain),cafe={x:6,y:4};
+const generated=W.loadExtraTemplate(W.validateMap(terrain),'barista-lumbre'),cafe={x:6,y:4};
 const empty=W.validateMap({...generated,simulation:{...generated.simulation,objects:[{id:'cafe-lumbre',name:'Café Lumbre',kind:'cafe',position:cafe},{id:'despensa-lumbre',name:'Despensa',kind:'storage',position:{x:7,y:4}}]}}),baseline=W.serializeMap(empty);
 let world=W.createNpcFromTemplate(empty,{id:C.NPC_ID,name:'Vera',storyId:C.STORY_ID});
 const npc=w=>w.simulation.npcs.find(n=>n.id===C.NPC_ID),rel=(w,id='player')=>npc(w).relations.find(r=>r.userId===id);
