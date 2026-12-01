@@ -77,6 +77,12 @@
         <p class="muted"><small>Salas y pasillos conectados. La misma semilla y dimensiones producen el mismo terreno.</small></p>
       </section>
       <section>
+        <h2>Plantillas extra</h2>
+        <label>Plantilla<select id="extra-template" disabled><option value="">Selecciona una plantilla</option></select></label>
+        <button id="load-extra-template" type="button" disabled>Cargar</button>
+        <p id="extra-template-status" class="muted"><small>Genera o carga un terreno para añadir plantillas.</small></p>
+      </section>
+      <section>
         <h2>Lugares y reloj</h2>
         <p id="world-clock">Día 1 · 08:00</p>
         <p id="map-places" class="muted">El generador ubicará los lugares al crear el terreno.</p>
@@ -302,7 +308,7 @@
       try { value = JSON.parse(text); } catch { throw new Error('El archivo no contiene JSON válido.'); }
       return validateMap(value);
     };
-    globalThis.TerrainCore = Object.freeze({ FORMAT_VERSION, TILE, generateMap, validateMap, serializeMap, deserializeMap, populatePlaces });
+    globalThis.TerrainCore = Object.freeze({ FORMAT_VERSION, TILE, generateMap, validateMap, serializeMap, deserializeMap, populatePlaces, seededRandom });
   })();
   </script>
 
@@ -364,8 +370,8 @@
       {id:'dibujando',name:'Dibujando en casa',priority:100,trigger:{stats:{happiness:{min:0,max:19}}},route:[{point:'home',waitTicks:6}],loop:true,objective:null},
       {id:'compartiendo',name:'Esperando a su compañero',priority:50,trigger:{stats:{happiness:{min:20,max:100}},relationship:{affinity:{min:16,max:100}}},route:[{point:'home',waitTicks:1}],loop:true,objective:{type:'user',id:'$user'}}
     ] });
-    // Ejemplo de contenido: se valida y se instancia igual que cualquier plantilla importada.
-    defaults.push({
+    // Contenido opcional: cargar agrega una clase al registro del mundo, sin crear instancias.
+    const extraCatalog = [{name:'Barista',description:'Historia y rutina de una barista. Después de cargarla puedes crear tantos personajes como necesites.',preparation:[],template:{
   "id": "barista-lumbre",
   "name": "Barista del Café Lumbre",
   "initialStats": {
@@ -835,7 +841,7 @@
     }
   ],
   "spawnPoint": "home"
-});
+}}];
     const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
     const score = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -923,7 +929,7 @@
           if (choices.length && next !== null) throw new Error('Un diálogo con choices debe declarar next en cada decisión.');
           return { id: entry.id, priority, once, entryPoint, autoClose, oncePerDay, cooldownGroup, choices, next, trigger: validateTrigger(entry.trigger), text: entry.text.trim() };
         });
-        const states = globalThis.BehaviorCore.validateStates(template.states === undefined ? defaults.find(sample => sample.id === template.id)?.states : template.states);
+        const states = globalThis.BehaviorCore.validateStates(template.states === undefined ? [...defaults,...extraCatalog.map(extra=>extra.template)].find(sample => sample.id === template.id)?.states : template.states);
         for (const entry of story) if (entry.next !== null && !entryIds.has(entry.next)) throw new Error(`Destino ${entry.next} inexistente en ${template.id}.`);
         for (const entry of story) for (const choice of entry.choices) if (choice.next !== null && !entryIds.has(choice.next)) throw new Error(`Destino ${choice.next} inexistente en ${template.id}.`);
         const mapBindings = template.mapBindings ?? {};
@@ -948,16 +954,47 @@
         return { id: template.id, name: template.name.trim(), story, states, mapBindings:bindings, initialStats, initialAffinity, spawnPoint };
       });
     }
+    function validateExtraDefinition(value) {
+      if (!record(value) || !record(value.template)) throw new Error('La plantilla extra debe incluir template.');
+      const template=validateTemplates([value.template])[0];
+      const name=value.name ?? template.name, description=value.description ?? '';
+      if (typeof name !== 'string' || !name.trim() || name.length>80 || typeof description !== 'string' || description.length>500) throw new Error('Nombre o descripción de plantilla extra inválidos.');
+      const steps=value.preparation ?? [];
+      if (!Array.isArray(steps) || steps.length>50) throw new Error('preparation admite hasta 50 pasos.');
+      const point=p=>record(p) && Number.isInteger(p.x) && Number.isInteger(p.y) && p.x>=0 && p.y>=0 && p.x<120 && p.y<80;
+      const preparation=steps.map(step=>{
+        if (!record(step)) throw new Error('Paso de preparación inválido.');
+        if (step.type==='placeObject') {
+          if (!validId(step.id) || typeof step.name !== 'string' || !step.name.trim() || step.name.length>128 || typeof step.kind !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(step.kind) || (step.position!=='randomFloor' && !point(step.position))) throw new Error('placeObject necesita id, name, kind y position (coordenada o randomFloor).');
+          return {type:step.type,id:step.id,name:step.name.trim(),kind:step.kind,position:step.position==='randomFloor'?'randomFloor':{x:step.position.x,y:step.position.y}};
+        }
+        if (step.type==='setTile') {
+          const relative=record(step.position) && validId(step.position.objectId);
+          const offset=step.position?.offset ?? {x:0,y:0};
+          if (!['rock','floor'].includes(step.tile) || (!relative && !point(step.position)) || (relative && (!point({x:Math.abs(offset.x),y:Math.abs(offset.y)})))) throw new Error('setTile necesita tile y position (coordenada o referencia objectId con offset).');
+          return {type:step.type,tile:step.tile,position:relative?{objectId:step.position.objectId,offset:{x:offset.x,y:offset.y}}:{x:step.position.x,y:step.position.y}};
+        }
+        throw new Error(`Preparación desconocida: ${step.type}.`);
+      });
+      return {name:name.trim(),description,template,preparation};
+    }
+    function listExtraTemplates() {
+      return extraCatalog.map(extra=>({id:extra.template.id,name:extra.name,description:extra.description}));
+    }
+    function getExtraDefinition(id) {
+      const definition=extraCatalog.find(extra=>extra.template.id===id);
+      if (!definition) throw new Error('Plantilla extra no encontrada.');
+      return validateExtraDefinition(definition);
+    }
     function upgradeTemplates(value) {
       let templates=validateTemplates(value);
       // Upgrade the previous built-in example while keeping authored lines and every instance's progress.
       templates=templates.map(template => {
         if (template.id !== 'barista-lumbre' || template.name !== 'Vera · Café Lumbre') return template;
-        const current=defaults.find(item => item.id === template.id);
+        const current=extraCatalog.find(item => item.template.id === template.id).template;
         return {...template,name:current.name,mapBindings:current.mapBindings,spawnPoint:current.spawnPoint,
           story:template.story.map(entry => ({...entry,text:entry.text.replace(/\bVera\b/g,'{{npc.name}}'),trigger:entry.trigger.location?.id === 'cafe-lumbre' ? {...entry.trigger,location:{...entry.trigger.location,radius:2}} : entry.trigger}))};
       });
-      if (templates.length<20 && templates.some(template => template.id === DEFAULT_STORY_ID) && !templates.some(template => template.id === 'barista-lumbre')) templates.push(validateTemplates([defaults.find(template => template.id === 'barista-lumbre')])[0]);
       return validateTemplates(templates);
     }
     function renderText(text,npc,user) {
@@ -1052,7 +1089,7 @@
         return { ...relation, seenEntries: seen ? relation.seenEntries.map(item => item.storyId === npc.storyId && item.entryId === entry.id ? ref : item) : [...relation.seenEntries,ref], lastDialogue: { storyId: npc.storyId, entryId: entry.id, tick }, activeDialogue:{storyId:npc.storyId,entryId:entry.id} };
       }) };
     }
-    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue, validateTrigger, matches, validateClock, clockAt, upgradeTemplates, renderText, resolveEntry });
+    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue, validateTrigger, matches, validateClock, clockAt, upgradeTemplates, renderText, resolveEntry, listExtraTemplates, getExtraDefinition, validateExtraDefinition });
   })();
   </script>
 
@@ -1476,6 +1513,46 @@
       });
       return replaceNpcs(valid, npcs);
     }
+    function loadExtraTemplate(world, selection) {
+      const valid=validateWorld(world);
+      const definition=typeof selection==='string' ? globalThis.StoryCore.getExtraDefinition(selection) : globalThis.StoryCore.validateExtraDefinition(selection);
+      const template=definition.template;
+      if (valid.simulation.storyTemplates.some(item=>item.id===template.id)) return valid;
+      if (valid.simulation.storyTemplates.length>=20) throw new Error('Se alcanzó el límite de 20 plantillas disponibles.');
+      const candidate={...valid,tiles:[...valid.tiles],simulation:{...valid.simulation,objects:valid.simulation.objects.map(object=>({...object,position:{...object.position}}))}};
+      const inside=p=>Number.isInteger(p.x) && Number.isInteger(p.y) && p.x>=0 && p.y>=0 && p.x<candidate.width && p.y<candidate.height;
+      const actors=[...(candidate.simulation.player?[candidate.simulation.player]:[]),...candidate.simulation.users,...candidate.simulation.npcs];
+      definition.preparation.forEach((step,index)=>{
+        if (step.type==='placeObject') {
+          if (candidate.simulation.objects.some(object=>object.id===step.id)) return;
+          let position=step.position;
+          if (position==='randomFloor') {
+            const start=actors[0]?.position;
+            const first=candidate.tiles.findIndex(tile=>tile===terrain.TILE.FLOOR);
+            if (!start && first<0) throw new Error('No hay suelo para preparar la plantilla.');
+            const origin=start ?? {x:first%candidate.width,y:Math.floor(first/candidate.width)};
+            const reserved=new Set([...actors,...candidate.simulation.objects].map(entity=>entity.position.y*candidate.width+entity.position.x));
+            const points=nearbyPoints(candidate,origin,candidate.width*candidate.height).filter(p=>!reserved.has(p.y*candidate.width+p.x));
+            if (!points.length) throw new Error('No queda suelo libre para preparar la plantilla.');
+            const random=terrain.seededRandom(`${candidate.seed}:extra:${template.id}:${index}`);
+            position=points[Math.floor(random()*points.length)];
+          }
+          if (!inside(position)) throw new Error('La preparación ubica un objeto fuera del mapa.');
+          candidate.simulation.objects.push({id:step.id,name:step.name,kind:step.kind,position:{x:position.x,y:position.y}});
+        } else {
+          let position=step.position;
+          if (position.objectId) {
+            const object=candidate.simulation.objects.find(object=>object.id===position.objectId);
+            if (!object) throw new Error(`Falta el objeto ${position.objectId} para preparar el terreno.`);
+            position={x:object.position.x+position.offset.x,y:object.position.y+position.offset.y};
+          }
+          if (!inside(position)) throw new Error('La preparación modifica una celda fuera del mapa.');
+          candidate.tiles[position.y*candidate.width+position.x]=step.tile;
+        }
+      });
+      candidate.simulation.storyTemplates=[...candidate.simulation.storyTemplates,template];
+      return validateWorld(candidate);
+    }
     function replaceStoryTemplates(world, storyTemplates) {
       const previous = validateWorld(world);
       const edited = globalThis.StoryCore.validateTemplates(storyTemplates);
@@ -1587,7 +1664,7 @@
       TILE: terrain.TILE, validateMap: validateWorld,
       generateMap: options => validateWorld(terrain.generateMap(options)),
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
-      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk, chooseDialogue, continueDialogue, endDialogue, getDialogue, interactionTarget, activateInteractions, createNpcFromTemplate
+      deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, loadExtraTemplate, talk, chooseDialogue, continueDialogue, endDialogue, getDialogue, interactionTarget, activateInteractions, createNpcFromTemplate
     });
   })();
   </script>
@@ -1631,6 +1708,38 @@
     let repository = null;
     let timer = null;
     let editorDirty = false;
+    let extraSignature = '';
+    function renderExtraTemplates(map) {
+      const extras=globalThis.StoryCore.listExtraTemplates();
+      const signature=JSON.stringify([map?.id,extras,map?.simulation.storyTemplates.map(template=>template.id)]);
+      if (signature!==extraSignature) {
+        const selected=$('extra-template').value;
+        $('extra-template').replaceChildren();
+        for (const extra of extras) {
+          const loaded=map?.simulation.storyTemplates.some(template=>template.id===extra.id);
+          $('extra-template').add(new Option(`${extra.name}${loaded?' · disponible':''}`,extra.id));
+        }
+        if (!extras.length) $('extra-template').add(new Option('Sin plantillas extra',''));
+        $('extra-template').value=extras.some(extra=>extra.id===selected)?selected:(extras[0]?.id ?? '');
+        extraSignature=signature;
+      }
+      const selected=extras.find(extra=>extra.id===$('extra-template').value);
+      const loaded=map?.simulation.storyTemplates.some(template=>template.id===selected?.id);
+      $('extra-template').disabled=!map || !extras.length;
+      $('load-extra-template').disabled=!map || !selected || Boolean(loaded);
+      $('extra-template-status').textContent=!map?'Genera o carga un terreno para añadir plantillas.':loaded?'Ya está disponible en Agregar NPC. Puedes crear varias instancias de esta plantilla.':selected?.description ?? 'No hay plantillas extra disponibles.';
+    }
+    $('extra-template').addEventListener('change',()=>renderExtraTemplates(state.currentMap));
+    $('load-extra-template').addEventListener('click',()=>{
+      stopSimulation();
+      try {
+        const next=core.loadExtraTemplate(state.currentMap,$('extra-template').value);
+        state.currentMap=next;
+        if (!storiesEditorDirty) syncStoriesEditor();
+        if (!editorDirty) syncEditor(); render();
+        if (persist()) message('Plantilla cargada. Ya puedes elegirla en Agregar NPC.');
+      } catch (error) { message(`No se pudo cargar la plantilla. ${error.message}`,true); }
+    });
     let creationSignature = '';
     let creationMapId = null;
     function renderNpcCreation(map) {
@@ -1882,6 +1991,7 @@
       renderObjectives(map);
       renderStory(map);
       renderNpcCreation(map);
+      renderExtraTemplates(map);
       renderConversation(map);
       $('save').disabled = $('export').disabled = !map;
       $('map').hidden = !map || $('view').value !== 'tiles';
