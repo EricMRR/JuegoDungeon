@@ -4,7 +4,8 @@ const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.h
 for(const match of html.matchAll(/<script id="([^"]+)">([\s\S]*?)<\/script>/g))if(match[1]!=='terrain-ui')vm.runInContext(match[2],ctx);
 const W=ctx.WorldCore,S=ctx.StoryCore,plain=x=>JSON.parse(JSON.stringify(x)),STORY='barista-lumbre';
 const options={id:'world',name:'Plantillas',seed:'class-test',width:24,height:18,createdAt:'2026-12-01T00:00:00Z'};
-const base=W.generateMap(options),template=base.simulation.storyTemplates.find(t=>t.id===STORY);
+const initial=W.generateMap(options);assert(!initial.simulation.storyTemplates.some(t=>t.id===STORY));
+const base=W.loadExtraTemplate(initial,STORY),template=base.simulation.storyTemplates.find(t=>t.id===STORY);
 assert(template);assert.equal(ctx.CafeCore,undefined,'there is no special scenario controller');
 assert.equal(base.simulation.npcs.length,0,'places do not require a specific character');
 assert.equal(base.simulation.objects.filter(o=>o.kind==='cafe').length,1);
@@ -59,9 +60,9 @@ const saved=W.serializeMap(world);assert.equal(W.serializeMap(W.deserializeMap(s
 const legacy=plain(base);delete legacy.simulation.contentVersion;
 legacy.simulation.storyTemplates=legacy.simulation.storyTemplates.filter(t=>t.id!==STORY);
 legacy.simulation.objects=[];
-const upgrade=W.validateMap(legacy);assert(upgrade.simulation.storyTemplates.some(t=>t.id===STORY));assert(upgrade.simulation.objects.some(o=>o.kind==='cafe'));
+const upgrade=W.validateMap(legacy);assert(!upgrade.simulation.storyTemplates.some(t=>t.id===STORY),'optional classes are loaded explicitly');assert(upgrade.simulation.objects.some(o=>o.kind==='cafe'));
 assert.deepEqual(plain(upgrade.tiles),legacy.tiles);assert.equal(W.serializeMap(W.validateMap(upgrade)),W.serializeMap(upgrade));
-let old=plain(W.generateMap({...options,seed:'old-content'}));
+let old=plain(W.loadExtraTemplate(W.generateMap({...options,seed:'old-content'}),STORY));
 old=plain(create(old,'vera-lumbre','Vera'));
 const classBefore=old.simulation.storyTemplates.find(t=>t.id===STORY);
 classBefore.name='Vera · Café Lumbre';classBefore.mapBindings={cafe:'cafe-lumbre',despensa:'despensa-lumbre'};delete classBefore.spawnPoint;
@@ -83,7 +84,7 @@ for(const binding of [{objectId:'cafe-lumbre',radius:-1},{objectId:'cafe-lumbre'
 }
 const placeCoordinates=new Set();
 for(let i=0;i<120;i++){
- let map=W.generateMap({...options,id:'map-'+i,seed:'twins-'+i});
+ let map=W.loadExtraTemplate(W.generateMap({...options,id:'map-'+i,seed:'twins-'+i}),STORY);
  const cafe=map.simulation.objects.find(o=>o.kind==='cafe');placeCoordinates.add(`${cafe.position.x}:${cafe.position.y}`);
  assert.equal(map.tiles[cafe.position.y*map.width+cafe.position.x],'floor');
  map=create(create(map,'a','Vera'),'b','Susana');for(let t=0;t<15;t++)map=W.advanceTick(map);
