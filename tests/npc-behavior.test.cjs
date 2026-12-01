@@ -36,6 +36,8 @@ friendly=W.setNpcObjective(friendly,'friend',null);friendly=W.advanceTick(friend
 let multi=create(empty,'multi');multi=W.validateMap({...multi,simulation:{...multi.simulation,users:[{id:'guest-b',position:{x:3,y:2}},{id:'guest-a',position:{x:1,y:2}}]}});
 for(const userId of ['guest-a','guest-b'])multi=W.updateNpcProfile(multi,'multi',{relationship:{userId,affinity:12}});
 multi=W.advanceTick(multi);assert.equal(multi.simulation.npcs[0].objective.id,'guest-a');
+// Finish the automatically initiated scene before changing its target user.
+multi=W.endDialogue(multi,'multi','guest-a',W.getDialogue(multi,'guest-a').relation.activeDialogue.entryId);
 let filtered=W.replaceStoryTemplates(multi,multi.simulation.storyTemplates.map(template=>template.id==='guardian-del-umbral'?{...template,states:template.states.map(state=>state.id==='amistoso'?{...state,userId:'guest-b'}:state)}:template));
 filtered=W.advanceTick(filtered);assert.equal(filtered.simulation.npcs[0].objective.id,'guest-b');
 // Routes are validated against the assigned map and instance bindings before committing data.
