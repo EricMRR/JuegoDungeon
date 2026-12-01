@@ -50,7 +50,7 @@
     #conversation-help { font-size:12px; margin-bottom:0; }
     #interaction-hint { color:#ebc59b; font-size:13px; margin:8px 0 0; }
     @media (max-width:760px) { .conversation-overlay { padding:12px; } .conversation-card { padding:18px; } }
-    #cafe-status { font-size:13px; }
+    #map-places { font-size:13px; white-space:pre-line; }
     #story-history, #story-available, #story-proximity { font-size: 13px; }
     [hidden] { display: none !important; } #status { border-left: 3px solid #a4dfba; padding: 10px 14px; background: #1d2e29; }
     #status.error { border-color: #f5aa9b; background: #382621; } footer { padding-top: 0; font-size: 13px; }
@@ -77,15 +77,10 @@
         <p class="muted"><small>Salas y pasillos conectados. La misma semilla y dimensiones producen el mismo terreno.</small></p>
       </section>
       <section>
-        <h2>Café Lumbre</h2>
-        <p class="muted"><small>Vera trabaja de 08:00 a 16:00. Después vuelve a casa. Acércate a ella para conversar y decidir qué clase de relación tendrán.</small></p>
+        <h2>Lugares y reloj</h2>
         <p id="world-clock">Día 1 · 08:00</p>
-        <div class="row">
-          <label>Café · x<input id="cafe-x" type="number" min="0" max="119" step="1" placeholder="Auto" disabled></label>
-          <label>Café · y<input id="cafe-y" type="number" min="0" max="79" step="1" placeholder="Auto" disabled></label>
-        </div>
-        <button id="setup-cafe" type="button" disabled>Crear escena del café</button>
-        <p id="cafe-status" class="muted">Genera o carga un terreno. Deja ambas coordenadas vacías para elegir un lugar cercano.</p>
+        <p id="map-places" class="muted">El generador ubicará los lugares al crear el terreno.</p>
+        <p class="muted"><small>Los lugares pertenecen al mapa. Crea personajes con Agregar NPC y elige su plantilla; puedes usar la misma para varios personajes.</small></p>
         <p class="muted"><small>Un tick equivale a 10 minutos del mundo con el reloj inicial. El tiempo avanza con la simulación; conversar y moverte no consumen ticks.</small></p>
       </section>
       <section>
@@ -180,7 +175,7 @@
         <details>
           <summary>Condiciones e historias compartidas (JSON)</summary>
           <p id="story-available" class="muted">Diálogos habilitados: ninguno.</p>
-          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats, relationship, clock.hour (0–23) y location {id,radius} con AND y rangos inclusivos. choices declara decisiones con id, text, next (id o null) y effects {stats:{happiness:5},relationship:{affinity:4}}; los efectos son variaciones y se limitan a 0–100. entryPoint:false reserva un nodo para continuaciones. next en una entrada sin choices enlaza la siguiente línea y muestra Continuar; sin next muestra Terminar. Toda línea espera confirmación, incluso las plantillas antiguas con autoClose. oncePerDay y cooldownGroup limitan una escena diaria por relación. mapBindings asocia puntos de ruta con ids de objetos del mundo al crear un NPC. initialStats e initialAffinity definen sus valores al crear una instancia; no sustituyen el progreso de instancias existentes. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. states define los estados narrativos: id, name, trigger, priority, route, loop y objective. Cada punto de route admite {point:"home",waitTicks:2}, {point:"patrol"} o {x:10,y:8}; home y patrol se asignan en el mapa a cada instancia. objective admite null o una referencia; {type:"user",id:"$user"} usa al usuario que cumple el trigger. Si varios usuarios califican se prioriza el objetivo actual, luego el más cercano y su id como desempate; userId limita un estado a un usuario concreto. Las rutas deben ser transitables y alcanzables en el mapa. Cambiar una plantilla actualiza a todos los NPC que la usan en el siguiente tick, conservando las interacciones activas.</small></p>
+          <p class="muted"><small>Cada plantilla tiene id, name y story: un arreglo de diálogos con id, trigger y text. Los triggers combinan stats, relationship, clock.hour (0–23) y location {id,radius} con AND y rangos inclusivos. choices declara decisiones con id, text, next (id o null) y effects {stats:{happiness:5},relationship:{affinity:4}}; los efectos son variaciones y se limitan a 0–100. entryPoint:false reserva un nodo para continuaciones. next en una entrada sin choices enlaza la siguiente línea y muestra Continuar; sin next muestra Terminar. Toda línea espera confirmación, incluso las plantillas antiguas con autoClose. oncePerDay y cooldownGroup limitan una escena diaria por relación. mapBindings asocia puntos de ruta con lugares del mundo al crear un NPC. Un id de objeto fija un punto exacto; {objectId:"cafe-lumbre",radius:2,minRadius:0} reserva un puesto cercano por instancia. spawnPoint indica el punto donde aparece; home permite asignarle una casa. {{npc.name}} y {{user.name}} insertan los nombres en los diálogos sin duplicar la plantilla. initialStats e initialAffinity definen sus valores al crear una instancia; no sustituyen el progreso de instancias existentes. priority resuelve coincidencias; once evita repetir una entrada con ese mismo NPC y usuario. states define los estados narrativos: id, name, trigger, priority, route, loop y objective. Cada punto de route admite {point:"home",waitTicks:2}, {point:"patrol"} o {x:10,y:8}; home y patrol se asignan en el mapa a cada instancia. objective admite null o una referencia; {type:"user",id:"$user"} usa al usuario que cumple el trigger. Si varios usuarios califican se prioriza el objetivo actual, luego el más cercano y su id como desempate; userId limita un estado a un usuario concreto. Las rutas deben ser transitables y alcanzables en el mapa. Cambiar una plantilla actualiza a todos los NPC que la usan en el siguiente tick, conservando las interacciones activas.</small></p>
           <label>Plantillas de historia<textarea id="stories-json" spellcheck="false" disabled>[]</textarea></label>
           <button id="apply-stories" type="button" disabled>Aplicar plantillas JSON</button>
         </details>
@@ -262,6 +257,44 @@
       }
       return validateMap({ formatVersion: FORMAT_VERSION, id, name, seed, generator: 'rooms-v1', createdAt, width, height, tiles });
     }
+    const PLACE_CATALOG = Object.freeze([
+      {id:'cafe-lumbre',name:'Café Lumbre',kind:'cafe'},
+      {id:'despensa-lumbre',name:'Despensa de Lumbre',kind:'storage',near:'cafe-lumbre'}
+    ]);
+    function populatePlaces(map, existing = [], actors = []) {
+      const places = existing.map(object => ({...object,position:{...object.position}}));
+      const floor = p => p && Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.y >= 0 && p.x < map.width && p.y < map.height && map.tiles[p.y*map.width+p.x] === TILE.FLOOR;
+      const index = map.tiles.findIndex(tile => tile === TILE.FLOOR);
+      if (index < 0) return places;
+      const start = actors.find(actor => floor(actor.position))?.position ?? {x:index%map.width,y:Math.floor(index/map.width)};
+      const queue=[{...start}],seen=new Set([start.y*map.width+start.x]);
+      for (let i=0;i<queue.length;i++) {
+        const p=queue[i];
+        for (const next of [{x:p.x+1,y:p.y},{x:p.x,y:p.y+1},{x:p.x-1,y:p.y},{x:p.x,y:p.y-1}]) {
+          const key=next.y*map.width+next.x;
+          if (!floor(next) || seen.has(key)) continue;
+          seen.add(key);queue.push(next);
+        }
+      }
+      const reserved = new Set([start,...actors.map(actor => actor.position),...places.map(object => object.position)].map(p => p.y*map.width+p.x));
+      const random = seededRandom(`${map.seed}:places-v1`);
+      for (const definition of PLACE_CATALOG) {
+        const old=places.find(object => object.id === definition.id);
+        if (old) { if (old.kind === undefined || old.kind === 'generic') old.kind=definition.kind; continue; }
+        let candidates=queue.filter(p => !reserved.has(p.y*map.width+p.x));
+        const near=places.find(object => object.id === definition.near);
+        if (near) {
+          const distance=p => Math.abs(p.x-near.position.x)+Math.abs(p.y-near.position.y);
+          const neighbors=candidates.filter(p => distance(p)<=2);
+          candidates=neighbors.length ? neighbors : candidates.sort((a,b)=>distance(a)-distance(b)).slice(0,1);
+        }
+        if (!candidates.length) continue;
+        const position=candidates[Math.floor(random()*candidates.length)];
+        places.push({id:definition.id,name:definition.name,position:{...position},kind:definition.kind});
+        reserved.add(position.y*map.width+position.x);
+      }
+      return places;
+    }
     const serializeMap = map => JSON.stringify(validateMap(map), null, 2);
     const deserializeMap = text => {
       if (typeof text !== 'string' || text.length > 2_000_000) throw new Error('El archivo excede el límite de 2 MB.');
@@ -269,7 +302,7 @@
       try { value = JSON.parse(text); } catch { throw new Error('El archivo no contiene JSON válido.'); }
       return validateMap(value);
     };
-    globalThis.TerrainCore = Object.freeze({ FORMAT_VERSION, TILE, generateMap, validateMap, serializeMap, deserializeMap });
+    globalThis.TerrainCore = Object.freeze({ FORMAT_VERSION, TILE, generateMap, validateMap, serializeMap, deserializeMap, populatePlaces });
   })();
   </script>
 
@@ -288,7 +321,9 @@
         if (typeof name !== 'string' || !name.trim() || name.length > 128) throw new Error(`Nombre ${kind} inválido.`);
         const p = entity.position;
         if (!p || !Number.isInteger(p.x) || !Number.isInteger(p.y) || p.x < 0 || p.y < 0 || p.x >= map.width || p.y >= map.height || map.tiles[p.y * map.width + p.x] !== 'floor') throw new Error(`Posición ${kind} inválida.`);
-        return { id: entity.id, name: name.trim(), position: { x: p.x, y: p.y } };
+        const objectKind = entity.kind === undefined ? 'generic' : entity.kind;
+        if (kind === 'object' && (typeof objectKind !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(objectKind))) throw new Error('Tipo de lugar inválido.');
+        return { id: entity.id, name: name.trim(), position: { x: p.x, y: p.y }, ...(kind === 'object' ? {kind:objectKind} : {}) };
       });
     }
     function resolve(simulation, reference) {
@@ -329,6 +364,478 @@
       {id:'dibujando',name:'Dibujando en casa',priority:100,trigger:{stats:{happiness:{min:0,max:19}}},route:[{point:'home',waitTicks:6}],loop:true,objective:null},
       {id:'compartiendo',name:'Esperando a su compañero',priority:50,trigger:{stats:{happiness:{min:20,max:100}},relationship:{affinity:{min:16,max:100}}},route:[{point:'home',waitTicks:1}],loop:true,objective:{type:'user',id:'$user'}}
     ] });
+    // Ejemplo de contenido: se valida y se instancia igual que cualquier plantilla importada.
+    defaults.push({
+  "id": "barista-lumbre",
+  "name": "Barista del Café Lumbre",
+  "initialStats": {
+    "happiness": 55
+  },
+  "initialAffinity": 5,
+  "mapBindings": {
+    "home": {
+      "objectId": "cafe-lumbre",
+      "minRadius": 3,
+      "radius": 8
+    },
+    "cafe": {
+      "objectId": "cafe-lumbre",
+      "radius": 2
+    },
+    "despensa": "despensa-lumbre"
+  },
+  "states": [
+    {
+      "id": "en-casa",
+      "name": "Descansando en casa",
+      "priority": 0,
+      "trigger": {},
+      "route": [
+        {
+          "point": "home",
+          "waitTicks": 6
+        }
+      ],
+      "objective": null
+    },
+    {
+      "id": "trabajando",
+      "name": "Preparando café",
+      "priority": 10,
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        }
+      },
+      "route": [
+        {
+          "point": "cafe",
+          "waitTicks": 2
+        }
+      ],
+      "objective": null
+    },
+    {
+      "id": "agotada",
+      "name": "Atendiendo un turno difícil",
+      "priority": 30,
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        },
+        "stats": {
+          "happiness": {
+            "min": 0,
+            "max": 39
+          }
+        }
+      },
+      "route": [
+        {
+          "point": "cafe",
+          "waitTicks": 8
+        }
+      ],
+      "objective": null
+    },
+    {
+      "id": "ilusionada",
+      "name": "Probando una receta para alguien de confianza",
+      "priority": 20,
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        },
+        "stats": {
+          "happiness": {
+            "min": 50,
+            "max": 100
+          }
+        },
+        "relationship": {
+          "affinity": {
+            "min": 15,
+            "max": 100
+          }
+        }
+      },
+      "route": [
+        {
+          "point": "cafe",
+          "waitTicks": 4
+        },
+        {
+          "point": "despensa",
+          "waitTicks": 1
+        },
+        {
+          "point": "cafe",
+          "waitTicks": 2
+        }
+      ],
+      "objective": null
+    }
+  ],
+  "story": [
+    {
+      "id": "primera-taza",
+      "priority": 100,
+      "once": true,
+      "oncePerDay": true,
+      "cooldownGroup": "turno",
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        },
+        "location": {
+          "id": "cafe-lumbre",
+          "radius": 2
+        }
+      },
+      "text": "El letrero dice «Café Lumbre». Detrás de la barra, una chica de delantal verde aparta una libreta salpicada de café.\n\n—Soy {{npc.name}}. La máquina hace más ruido que yo, pero el café suele salir mejor. ¿Qué te preparo?",
+      "choices": [
+        {
+          "id": "sin-prisa",
+          "text": "Un café. Sin prisa, parece que llevas una mañana larga.",
+          "next": "turno",
+          "effects": {
+            "relationship": {
+              "affinity": 4
+            },
+            "stats": {
+              "happiness": 4
+            }
+          }
+        },
+        {
+          "id": "libreta",
+          "text": "¿Qué estabas escribiendo en esa libreta?",
+          "next": "libreta",
+          "effects": {
+            "relationship": {
+              "affinity": 2
+            },
+            "stats": {
+              "happiness": -3
+            }
+          }
+        },
+        {
+          "id": "rapido",
+          "text": "Algo rápido. Espero que aquí no hagan esperar.",
+          "next": "limites",
+          "effects": {
+            "relationship": {
+              "affinity": -4
+            },
+            "stats": {
+              "happiness": -10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "turno",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "{{npc.name}} afloja los hombros y deja de mirar el reloj.\n\n—Abrí sola hoy. A veces siento que solo apago incendios… aunque no huele tan mal para ser un incendio.",
+      "choices": [
+        {
+          "id": "escuchar",
+          "text": "Si quieres contarme, te escucho mientras preparas el café.",
+          "next": "sueno",
+          "effects": {
+            "relationship": {
+              "affinity": 6
+            },
+            "stats": {
+              "happiness": 6
+            }
+          }
+        },
+        {
+          "id": "cafe",
+          "text": "Cuéntame mejor qué café me recomendarías.",
+          "next": "oficio",
+          "effects": {
+            "relationship": {
+              "affinity": 3
+            },
+            "stats": {
+              "happiness": 2
+            }
+          }
+        }
+      ],
+      "autoClose": false
+    },
+    {
+      "id": "libreta",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "{{npc.name}} tapa la página con la mano. Alcanzas a ver el dibujo de una ventana llena de plantas.\n\n—Ideas. Todavía no son para enseñarlas.",
+      "choices": [
+        {
+          "id": "respetar",
+          "text": "Entonces me esperaré a que quieras contármelas.",
+          "next": "respeto",
+          "effects": {
+            "relationship": {
+              "affinity": 5
+            },
+            "stats": {
+              "happiness": 3
+            }
+          }
+        },
+        {
+          "id": "insistir",
+          "text": "Vamos, solo es una libreta. Déjame verla.",
+          "next": "distancia",
+          "effects": {
+            "relationship": {
+              "affinity": -6
+            },
+            "stats": {
+              "happiness": -6
+            }
+          }
+        }
+      ],
+      "autoClose": false
+    },
+    {
+      "id": "limites",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "La sonrisa de {{npc.name}} se queda a medio camino.\n\n—Puedo hacerlo bien o hacerlo corriendo. Prefiero lo primero.",
+      "choices": [
+        {
+          "id": "disculpa",
+          "text": "Tienes razón. Perdona, traía la prisa de fuera.",
+          "next": "respeto",
+          "effects": {
+            "relationship": {
+              "affinity": 2
+            },
+            "stats": {
+              "happiness": 3
+            }
+          }
+        },
+        {
+          "id": "exigir",
+          "text": "Yo solo quiero mi café. No una explicación.",
+          "next": "distancia",
+          "effects": {
+            "relationship": {
+              "affinity": -8
+            },
+            "stats": {
+              "happiness": -10
+            }
+          }
+        }
+      ],
+      "autoClose": false
+    },
+    {
+      "id": "sueno",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "—Quiero abrir un sitio propio algún día. Pequeño, con una ventana grande. Y que nadie sienta que tiene que irse en cuanto termina la taza.\n\n{{npc.name}} se ríe, algo avergonzada.\n\n—Bueno. De momento tengo esta barra. Gracias por escuchar.\n\nDeja tu café sobre el mostrador y vuelve a la máquina; esta vez tararea.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "oficio",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "{{npc.name}} gira un frasco hacia la luz.\n\n—Este tiene un toque de naranja. Sin jarabes, te lo prometo.\n\nTe explica el origen de los granos con una seguridad que no tenía al empezar. Cuando vuelve al trabajo, parece menos cansada.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "respeto",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "{{npc.name}} aparta la mano de la libreta, pero la deja cerrada.\n\n—Gracias por entender. Hay cosas que necesitan un poco más de tiempo.\n\nTe sirve el café y vuelve a sus tazas sin aquella tensión en los hombros.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "distancia",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "—Aquí tienes.\n\n{{npc.name}} deja la taza en el borde de la barra. Guarda la libreta bajo el mostrador y se concentra en lavar una jarra. El silencio ya no invita a quedarse.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "otra-manana",
+      "priority": 40,
+      "oncePerDay": true,
+      "cooldownGroup": "turno",
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        },
+        "location": {
+          "id": "cafe-lumbre",
+          "radius": 2
+        },
+        "relationship": {
+          "affinity": {
+            "min": 15,
+            "max": 100
+          }
+        }
+      },
+      "text": "{{npc.name}} te reconoce antes de que llegues a la barra. La libreta está abierta junto al molino.\n\n—Estaba probando algo distinto. ¿Te animas a ser mi primera opinión sincera?",
+      "choices": [
+        {
+          "id": "probar",
+          "text": "Claro. Cuéntame qué intentabas conseguir.",
+          "next": "receta",
+          "effects": {
+            "relationship": {
+              "affinity": 4
+            },
+            "stats": {
+              "happiness": 5
+            }
+          }
+        },
+        {
+          "id": "desanimar",
+          "text": "¿Otra de tus ideas? Mejor lo de siempre.",
+          "next": "distancia",
+          "effects": {
+            "relationship": {
+              "affinity": -8
+            },
+            "stats": {
+              "happiness": -12
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "receta",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "—Quería que supiera a esas tardes en que nadie mira la hora.\n\nPruebas el café. {{npc.name}} anota tu opinión y dibuja una taza diminuta junto a la ventana de su libreta.\n\n—Mañana ajustaré la mezcla. Si vuelves, te cuento cómo salió.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "saludo-diario",
+      "priority": 20,
+      "oncePerDay": true,
+      "cooldownGroup": "turno",
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        },
+        "location": {
+          "id": "cafe-lumbre",
+          "radius": 2
+        }
+      },
+      "text": "{{npc.name}} levanta la vista cuando oye tus pasos.\n\n—Buenos días. Hoy la máquina está de mi lado… por ahora.",
+      "choices": [
+        {
+          "id": "amable",
+          "text": "Me alegra verte. ¿Cómo va tu día?",
+          "next": "charla",
+          "effects": {
+            "relationship": {
+              "affinity": 4
+            },
+            "stats": {
+              "happiness": 5
+            }
+          }
+        },
+        {
+          "id": "frio",
+          "text": "Solo sirve el café, por favor.",
+          "next": "breve",
+          "effects": {
+            "relationship": {
+              "affinity": -3
+            },
+            "stats": {
+              "happiness": -5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "charla",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "—Un poco mejor ahora.\n\n{{npc.name}} te cuenta una pequeña catástrofe con una bolsa de granos y termina riéndose de sí misma. Después recoge las tazas pendientes. Todavía le queda turno, pero ya no pesa tanto.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "breve",
+      "entryPoint": false,
+      "trigger": {},
+      "text": "—Claro.\n\nEl café llega sin más conversación. {{npc.name}} se ocupa del siguiente pedido.",
+      "choices": [],
+      "autoClose": true
+    },
+    {
+      "id": "ocupada",
+      "priority": 5,
+      "autoClose": true,
+      "trigger": {
+        "clock": {
+          "hour": {
+            "min": 8,
+            "max": 15
+          }
+        },
+        "location": {
+          "id": "cafe-lumbre",
+          "radius": 2
+        }
+      },
+      "text": "{{npc.name}} señala tu taza con una sonrisa breve.\n\n—Tengo que seguir con esto. Nos vemos mañana, ¿sí?\n\nSe vuelve hacia la máquina. La conversación ha terminado; su turno continúa."
+    },
+    {
+      "id": "fuera-turno",
+      "priority": 0,
+      "autoClose": true,
+      "trigger": {},
+      "text": "{{npc.name}} lleva el delantal doblado bajo el brazo.\n\n—Ahora no estoy atendiendo. Trabajo de ocho a cuatro; pásate cuando esté detrás de la barra.\n\nSigue su camino."
+    }
+  ],
+  "spawnPoint": "home"
+});
     const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
     const score = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
     const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -422,15 +929,42 @@
         const mapBindings = template.mapBindings ?? {};
         if (!record(mapBindings) || Object.keys(mapBindings).length > 50) throw new Error('mapBindings inválido.');
         const bindings = {};
-        for (const [point,id] of Object.entries(mapBindings)) {
-          if (!validId(point) || !validId(id)) throw new Error('mapBindings vincula nombres de punto con ids de objetos.');
-          Object.defineProperty(bindings,point,{value:id,enumerable:true});
+        for (const [point,binding] of Object.entries(mapBindings)) {
+          if (!validId(point)) throw new Error('Nombre de punto inválido.');
+          if (typeof binding === 'string') {
+            if (!validId(binding)) throw new Error('Identificador de lugar inválido.');
+            Object.defineProperty(bindings,point,{value:binding,enumerable:true});
+          } else {
+            const radius=binding?.radius, minRadius=binding?.minRadius ?? 0;
+            if (!record(binding) || Object.keys(binding).some(key => !['objectId','radius','minRadius'].includes(key)) || !validId(binding.objectId) || !Number.isInteger(radius) || radius<0 || radius>20 || !Number.isInteger(minRadius) || minRadius<0 || minRadius>radius) throw new Error('Un punto próximo necesita objectId, radius 0–20 y minRadius opcional.');
+            Object.defineProperty(bindings,point,{value:{objectId:binding.objectId,radius,minRadius},enumerable:true});
+          }
         }
+        const spawnPoint = template.spawnPoint ?? null;
+        if (spawnPoint !== null && (!validId(spawnPoint) || (!['home','patrol'].includes(spawnPoint) && !Object.hasOwn(bindings,spawnPoint)))) throw new Error('spawnPoint debe nombrar un punto de la instancia.');
         const initialStats = validateProfile({id:template.id,stats:template.initialStats}).stats;
         const initialAffinity = template.initialAffinity === undefined ? 0 : template.initialAffinity;
         if (!score(initialAffinity)) throw new Error('initialAffinity debe estar entre 0 y 100.');
-        return { id: template.id, name: template.name.trim(), story, states, mapBindings:bindings, initialStats, initialAffinity };
+        return { id: template.id, name: template.name.trim(), story, states, mapBindings:bindings, initialStats, initialAffinity, spawnPoint };
       });
+    }
+    function upgradeTemplates(value) {
+      let templates=validateTemplates(value);
+      // Upgrade the previous built-in example while keeping authored lines and every instance's progress.
+      templates=templates.map(template => {
+        if (template.id !== 'barista-lumbre' || template.name !== 'Vera · Café Lumbre') return template;
+        const current=defaults.find(item => item.id === template.id);
+        return {...template,name:current.name,mapBindings:current.mapBindings,spawnPoint:current.spawnPoint,
+          story:template.story.map(entry => ({...entry,text:entry.text.replace(/\bVera\b/g,'{{npc.name}}'),trigger:entry.trigger.location?.id === 'cafe-lumbre' ? {...entry.trigger,location:{...entry.trigger.location,radius:2}} : entry.trigger}))};
+      });
+      if (templates.length<20 && templates.some(template => template.id === DEFAULT_STORY_ID) && !templates.some(template => template.id === 'barista-lumbre')) templates.push(validateTemplates([defaults.find(template => template.id === 'barista-lumbre')])[0]);
+      return validateTemplates(templates);
+    }
+    function renderText(text,npc,user) {
+      return text.replace(/\{\{(npc|user)\.name\}\}/g,(_,kind) => kind === 'npc' ? npc.name : (user?.name ?? 'visitante'));
+    }
+    function resolveEntry(entry,npc,user) {
+      return entry ? {...entry,text:renderText(entry.text,npc,user),choices:entry.choices.map(choice => ({...choice,text:renderText(choice.text,npc,user)}))} : null;
     }
     function validateProfile(npc) {
       const storyId = npc.storyId === undefined ? DEFAULT_STORY_ID : npc.storyId;
@@ -518,7 +1052,7 @@
         return { ...relation, seenEntries: seen ? relation.seenEntries.map(item => item.storyId === npc.storyId && item.entryId === entry.id ? ref : item) : [...relation.seenEntries,ref], lastDialogue: { storyId: npc.storyId, entryId: entry.id, tick }, activeDialogue:{storyId:npc.storyId,entryId:entry.id} };
       }) };
     }
-    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue, validateTrigger, matches, validateClock, clockAt });
+    globalThis.StoryCore = Object.freeze({ DEFAULT_STORY_ID, validateTemplates, validateProfile, ensureRelation, eligibleEntries, recordDialogue, validateTrigger, matches, validateClock, clockAt, upgradeTemplates, renderText, resolveEntry });
   })();
   </script>
 
@@ -827,10 +1361,12 @@
       const simulation = value.simulation === undefined ? { formatVersion: 1, tick: 0, npcs: [] } : value.simulation;
       if (!simulation || simulation.formatVersion !== 1 || !Number.isSafeInteger(simulation.tick) || simulation.tick < 0) throw new Error('Estado de simulación no compatible.');
       let npcs = npcCore.validateNpcs(simulation.npcs, map);
-      const storyTemplates = globalThis.StoryCore.validateTemplates(simulation.storyTemplates);
+      if (simulation.contentVersion !== undefined && simulation.contentVersion !== 1) throw new Error('Versión de contenido no compatible.');
+      const upgrading = simulation.contentVersion === undefined;
+      const storyTemplates = upgrading ? globalThis.StoryCore.upgradeTemplates(simulation.storyTemplates) : globalThis.StoryCore.validateTemplates(simulation.storyTemplates);
       const clock = globalThis.StoryCore.validateClock(simulation.clock);
       const users = globalThis.EntityCore.validateEntities(simulation.users, map, 'user');
-      const objects = globalThis.EntityCore.validateEntities(simulation.objects, map, 'object');
+      let objects = globalThis.EntityCore.validateEntities(simulation.objects, map, 'object');
       const positions = new Set(npcs.map(npc => `${npc.position.x}:${npc.position.y}`));
       for (const user of users) {
         const key = `${user.position.x}:${user.position.y}`;
@@ -840,6 +1376,7 @@
       const player = globalThis.PlayerCore.validatePlayer(simulation.player, map, [...npcs, ...users]);
       if (player && users.some(user => user.id === player.id)) throw new Error('Identificador de usuario local duplicado.');
       const knownUsers = [...(player ? [player] : []), ...users];
+      if (upgrading) objects = terrain.populatePlaces(map,objects,[...knownUsers,...npcs]);
       npcs = npcs.map(npc => {
         if (npc.storyId !== null && !storyTemplates.some(template => template.id === npc.storyId)) throw new Error(`La plantilla ${npc.storyId} de ${npc.id} no existe.`);
         for (const user of knownUsers) npc = globalThis.StoryCore.ensureRelation(npc, user.id);
@@ -850,32 +1387,71 @@
         return npc;
       });
       globalThis.BehaviorCore.validateBindings(map, npcs, storyTemplates);
-      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player, users, objects, storyTemplates, clock } };
+      return { ...map, simulation: { formatVersion: 1, tick: simulation.tick, npcs, player, users, objects, storyTemplates, clock, contentVersion:1 } };
     }
     function replaceNpcs(world, npcs) {
       return validateWorld({ ...world, simulation: { ...world.simulation, npcs } });
     }
     function addNpc(world, npc) { return replaceNpcs(world, [...world.simulation.npcs, npc]); }
+    function nearbyPoints(map,start,maxDistance,blocked = new Set()) {
+      const queue=[{...start,distance:0}],seen=new Set([start.y*map.width+start.x]);
+      for (let i=0;i<queue.length;i++) {
+        const p=queue[i]; if (p.distance>=maxDistance) continue;
+        for (const next of [{x:p.x+1,y:p.y},{x:p.x,y:p.y+1},{x:p.x-1,y:p.y},{x:p.x,y:p.y-1}]) {
+          const key=next.y*map.width+next.x;
+          if (!npcCore.isFloor(map,next) || seen.has(key) || blocked.has(key)) continue;
+          seen.add(key);queue.push({...next,distance:p.distance+1});
+        }
+      }
+      return queue;
+    }
     function createNpcFromTemplate(world, {id, name, storyId}) {
       const valid = validateWorld(world);
       if (valid.simulation.npcs.length >= 100) throw new Error('Se alcanzó el límite de 100 NPC.');
       if (storyId !== null && !valid.simulation.storyTemplates.some(template => template.id === storyId)) throw new Error('Selecciona una plantilla de historia válida.');
       const actors = [...valid.simulation.npcs, ...valid.simulation.users, ...(valid.simulation.player ? [valid.simulation.player] : [])];
       const occupied = new Set(actors.map(actor => actor.position.y * valid.width + actor.position.x));
-      const index = valid.tiles.findIndex((tile, i) => tile === terrain.TILE.FLOOR && !occupied.has(i));
+      const reserved = new Set([...occupied,...valid.simulation.npcs.flatMap(npc => Object.values(npc.mapPoints).map(p=>p.y*valid.width+p.x))]);
+      let index = valid.tiles.findIndex((tile,i) => tile === terrain.TILE.FLOOR && !reserved.has(i));
+      if (index<0) index=valid.tiles.findIndex((tile,i) => tile === terrain.TILE.FLOOR && !occupied.has(i));
       if (index < 0) throw new Error('No hay suelo libre para otro NPC.');
-      const position = { x: index % valid.width, y: Math.floor(index / valid.width) };
-      const mapPoints = globalThis.BehaviorCore.defaultPoints(valid, position, [], occupied);
-      const template = valid.simulation.storyTemplates.find(template => template.id === storyId);
-      for (const [point,objectId] of Object.entries(template?.mapBindings ?? {})) {
-        const object = valid.simulation.objects.find(object => object.id === objectId);
+      let position = {x:index%valid.width,y:Math.floor(index/valid.width)};
+      const template=valid.simulation.storyTemplates.find(template=>template.id===storyId);
+      const routingBlocks=new Set([...occupied,...valid.simulation.npcs.flatMap(npc=>{
+        const bindings=valid.simulation.storyTemplates.find(template=>template.id===npc.storyId)?.mapBindings ?? {};
+        return Object.entries(npc.mapPoints).filter(([point])=>typeof bindings[point] === 'object').map(([,p])=>p.y*valid.width+p.x);
+      })]);
+      const bound={};
+      const bindings=Object.entries(template?.mapBindings ?? {}).sort((a,b)=>Number(b[0]===template?.spawnPoint)-Number(a[0]===template?.spawnPoint));
+      for (const [point,binding] of bindings) {
+        const objectId=typeof binding === 'string' ? binding : binding.objectId;
+        const object=valid.simulation.objects.find(object=>object.id===objectId);
         if (!object) throw new Error(`Falta el lugar ${objectId} en este terreno.`);
-        Object.defineProperty(mapPoints,point,{value:{...object.position},enumerable:true,configurable:true});
+        let target=object.position;
+        if (typeof binding !== 'string') {
+          let candidates=nearbyPoints(valid,object.position,binding.radius).filter(p=>p.distance>=binding.minRadius && !reserved.has(p.y*valid.width+p.x));
+          const origin=bound[template.spawnPoint];
+          if (origin) {
+            const distances=new Map(nearbyPoints(valid,origin,valid.width*valid.height,routingBlocks).map(p=>[p.y*valid.width+p.x,p.distance]));
+            candidates=candidates.filter(p=>distances.has(p.y*valid.width+p.x)).sort((a,b)=>a.distance-b.distance || distances.get(a.y*valid.width+a.x)-distances.get(b.y*valid.width+b.x));
+          }
+          target=candidates[0];
+          if (!target) throw new Error(`No queda suelo libre para ${point} cerca de ${object.name}.`);
+          reserved.add(target.y*valid.width+target.x);
+        }
+        Object.defineProperty(bound,point,{value:{x:target.x,y:target.y},enumerable:true});
       }
-      const itinerary = [{type:'moveTo',target:mapPoints.patrol},{type:'wait',ticks:3},{type:'moveTo',target:mapPoints.home},{type:'wait',ticks:2}];
-      const relations = [...(valid.simulation.player ? [valid.simulation.player] : []),...valid.simulation.users].map(user => ({userId:user.id,affinity:template?.initialAffinity ?? 0}));
-      const created = addNpc(valid, {id, name, position, storyId, mapPoints, itinerary, stats:template?.initialStats, relations, objective:null, enabled:true, loop:true});
-      return activateInteractions(replaceNpcs(created, created.simulation.npcs.map(npc => npc.id === id ? globalThis.BehaviorCore.applyToNpc(created.simulation, npc, created.simulation.storyTemplates.find(template => template.id === npc.storyId)) : npc)));
+      if (template?.spawnPoint && Object.hasOwn(bound,template.spawnPoint)) position=bound[template.spawnPoint];
+      if (occupied.has(position.y*valid.width+position.x)) throw new Error('El punto de aparición de la plantilla está ocupado.');
+      const mapPoints={...globalThis.BehaviorCore.defaultPoints(valid,position,[],occupied),...bound};
+      if (template?.spawnPoint) {
+        position=mapPoints[template.spawnPoint];
+        if (occupied.has(position.y*valid.width+position.x)) throw new Error('El punto de aparición de la plantilla está ocupado.');
+      }
+      const itinerary=[{type:'moveTo',target:mapPoints.patrol},{type:'wait',ticks:3},{type:'moveTo',target:mapPoints.home},{type:'wait',ticks:2}];
+      const relations=[...(valid.simulation.player?[valid.simulation.player]:[]),...valid.simulation.users].map(user=>({userId:user.id,affinity:template?.initialAffinity ?? 0}));
+      const created=addNpc(valid,{id,name,position,storyId,mapPoints,itinerary,stats:template?.initialStats,relations,objective:null,enabled:true,loop:true});
+      return activateInteractions(replaceNpcs(created,created.simulation.npcs.map(npc=>npc.id===id?globalThis.BehaviorCore.applyToNpc(created.simulation,npc,created.simulation.storyTemplates.find(template=>template.id===npc.storyId)):npc)));
     }
     function setNpcObjective(world, npcId, objective) {
       const valid = validateWorld(world);
@@ -927,7 +1503,7 @@
         if (!relation) continue;
         const active = relation.activeDialogue;
         const entry = world.simulation.storyTemplates.find(template => template.id === active.storyId)?.story.find(entry => entry.id === active.entryId) ?? null;
-        return {npc,relation,entry};
+        return {npc,relation,entry:globalThis.StoryCore.resolveEntry(entry,npc,globalThis.EntityCore.resolve(world.simulation,{type:'user',id:userId}))};
       }
       return null;
     }
@@ -948,7 +1524,7 @@
       const entry = globalThis.StoryCore.eligibleEntries(valid.simulation.storyTemplates,npc,userId,valid.simulation)[0] ?? null;
       const speaking = {...npc,objective:{type:'user',id:userId},runtime:{...npc.runtime,interactionPaused:true,status:'interacting'}};
       const updated = entry ? globalThis.StoryCore.recordDialogue(speaking,userId,entry,valid.simulation.tick) : {...speaking,relations:speaking.relations.map(relation => relation.userId === userId ? {...relation,activeDialogue:{storyId:npc.storyId,entryId:null}} : relation)};
-      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry};
+      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:globalThis.StoryCore.resolveEntry(entry,updated,globalThis.EntityCore.resolve(valid.simulation,{type:'user',id:userId}))};
     }
     function activateInteractions(world) {
       let current = validateWorld(world);
@@ -970,7 +1546,7 @@
       if (active.entry?.choices.length) throw new Error('Debes elegir una de las respuestas.');
       const next = active.entry?.next ? valid.simulation.storyTemplates.find(template => template.id === npc.storyId).story.find(entry => entry.id === active.entry.next) : null;
       const updated = next ? globalThis.StoryCore.recordDialogue(npc,userId,next,valid.simulation.tick) : closeDialogue(npc);
-      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:next};
+      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:globalThis.StoryCore.resolveEntry(next,updated,globalThis.EntityCore.resolve(valid.simulation,{type:'user',id:userId}))};
     }
     function chooseDialogue(world, npcId, userId, entryId, choiceId) {
       const valid = validateWorld(world), npc = conversation(valid,npcId,userId);
@@ -987,7 +1563,7 @@
       let updated = {...npc,stats,relations:npc.relations.map(item => item.userId === userId ? {...item,affinity:clamp(item.affinity+(choice.effects.relationship?.affinity ?? 0)),decisions:[...(item.decisions ?? []),{storyId:npc.storyId,entryId,choiceId,tick:valid.simulation.tick}].slice(-2000)} : item)};
       if (next) updated = globalThis.StoryCore.recordDialogue(updated,userId,next,valid.simulation.tick);
       if (!next) updated = closeDialogue(updated);
-      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:next};
+      return {world:replaceNpcs(valid,valid.simulation.npcs.map(item => item.id === npcId ? updated : item)),entry:globalThis.StoryCore.resolveEntry(next,updated,globalThis.EntityCore.resolve(valid.simulation,{type:'user',id:userId}))};
     }
 
     function advanceTick(world) {
@@ -1013,102 +1589,6 @@
       serializeMap: world => JSON.stringify(validateWorld(world), null, 2),
       deserializeMap, advanceTick, replaceNpcs, addNpc, movePlayer, setNpcObjective, updateNpcProfile, replaceStoryTemplates, talk, chooseDialogue, continueDialogue, endDialogue, getDialogue, interactionTarget, activateInteractions, createNpcFromTemplate
     });
-  })();
-  </script>
-
-  <!-- Escenario de ejemplo: contenido y ubicación del café, sin dependencia de la vista. -->
-  <script id="cafe-core">
-  (() => {
-    'use strict';
-    const PLACE_ID = 'cafe-lumbre', STORY_ID = 'barista-lumbre', NPC_ID = 'vera-lumbre';
-    const work = {clock:{hour:{min:8,max:15}}};
-    const atWork = {...work,location:{id:PLACE_ID,radius:0}};
-    const choice = (id,text,affinity,happiness,next) => ({id,text,next,effects:{relationship:{affinity},stats:{happiness}}});
-    const scene = (id,text,choices=[]) => ({id,entryPoint:false,trigger:{},text,choices,autoClose:!choices.length});
-    function template() {
-      return {id:STORY_ID,name:'Vera · Café Lumbre',initialStats:{happiness:55},initialAffinity:5,mapBindings:{cafe:PLACE_ID,despensa:'despensa-lumbre'},states:[
-        {id:'en-casa',name:'Descansando en casa',priority:0,trigger:{},route:[{point:'home',waitTicks:6}],objective:null},
-        {id:'trabajando',name:'Preparando café',priority:10,trigger:work,route:[{point:'cafe',waitTicks:2}],objective:null},
-        {id:'agotada',name:'Atendiendo un turno difícil',priority:30,trigger:{...work,stats:{happiness:{min:0,max:39}}},route:[{point:'cafe',waitTicks:8}],objective:null},
-        {id:'ilusionada',name:'Probando una receta para alguien de confianza',priority:20,trigger:{...work,stats:{happiness:{min:50,max:100}},relationship:{affinity:{min:15,max:100}}},route:[{point:'cafe',waitTicks:4},{point:'despensa',waitTicks:1},{point:'cafe',waitTicks:2}],objective:null}
-      ],story:[
-        {id:'primera-taza',priority:100,once:true,oncePerDay:true,cooldownGroup:'turno',trigger:atWork,
-          text:'El letrero dice «Café Lumbre». Detrás de la barra, una chica de delantal verde aparta una libreta salpicada de café.\n\n—Soy Vera. La máquina hace más ruido que yo, pero el café suele salir mejor. ¿Qué te preparo?',choices:[
-            choice('sin-prisa','Un café. Sin prisa, parece que llevas una mañana larga.',4,4,'turno'),
-            choice('libreta','¿Qué estabas escribiendo en esa libreta?',2,-3,'libreta'),
-            choice('rapido','Algo rápido. Espero que aquí no hagan esperar.',-4,-10,'limites')
-          ]},
-        scene('turno','Vera afloja los hombros y deja de mirar el reloj.\n\n—Abrí sola hoy. A veces siento que solo apago incendios… aunque no huele tan mal para ser un incendio.',[
-          choice('escuchar','Si quieres contarme, te escucho mientras preparas el café.',6,6,'sueno'),
-          choice('cafe','Cuéntame mejor qué café me recomendarías.',3,2,'oficio')
-        ]),
-        scene('libreta','Vera tapa la página con la mano. Alcanzas a ver el dibujo de una ventana llena de plantas.\n\n—Ideas. Todavía no son para enseñarlas.',[
-          choice('respetar','Entonces me esperaré a que quieras contármelas.',5,3,'respeto'),
-          choice('insistir','Vamos, solo es una libreta. Déjame verla.',-6,-6,'distancia')
-        ]),
-        scene('limites','La sonrisa de Vera se queda a medio camino.\n\n—Puedo hacerlo bien o hacerlo corriendo. Prefiero lo primero.',[
-          choice('disculpa','Tienes razón. Perdona, traía la prisa de fuera.',2,3,'respeto'),
-          choice('exigir','Yo solo quiero mi café. No una explicación.',-8,-10,'distancia')
-        ]),
-        scene('sueno','—Quiero abrir un sitio propio algún día. Pequeño, con una ventana grande. Y que nadie sienta que tiene que irse en cuanto termina la taza.\n\nVera se ríe, algo avergonzada.\n\n—Bueno. De momento tengo esta barra. Gracias por escuchar.\n\nDeja tu café sobre el mostrador y vuelve a la máquina; esta vez tararea.'),
-        scene('oficio','Vera gira un frasco hacia la luz.\n\n—Este tiene un toque de naranja. Sin jarabes, te lo prometo.\n\nTe explica el origen de los granos con una seguridad que no tenía al empezar. Cuando vuelve al trabajo, parece menos cansada.'),
-        scene('respeto','Vera aparta la mano de la libreta, pero la deja cerrada.\n\n—Gracias por entender. Hay cosas que necesitan un poco más de tiempo.\n\nTe sirve el café y vuelve a sus tazas sin aquella tensión en los hombros.'),
-        scene('distancia','—Aquí tienes.\n\nVera deja la taza en el borde de la barra. Guarda la libreta bajo el mostrador y se concentra en lavar una jarra. El silencio ya no invita a quedarse.'),
-        {id:'otra-manana',priority:40,oncePerDay:true,cooldownGroup:'turno',trigger:{...atWork,relationship:{affinity:{min:15,max:100}}},
-          text:'Vera te reconoce antes de que llegues a la barra. La libreta está abierta junto al molino.\n\n—Estaba probando algo distinto. ¿Te animas a ser mi primera opinión sincera?',choices:[
-            choice('probar','Claro. Cuéntame qué intentabas conseguir.',4,5,'receta'),
-            choice('desanimar','¿Otra de tus ideas? Mejor lo de siempre.',-8,-12,'distancia')
-          ]},
-        scene('receta','—Quería que supiera a esas tardes en que nadie mira la hora.\n\nPruebas el café. Vera anota tu opinión y dibuja una taza diminuta junto a la ventana de su libreta.\n\n—Mañana ajustaré la mezcla. Si vuelves, te cuento cómo salió.'),
-        {id:'saludo-diario',priority:20,oncePerDay:true,cooldownGroup:'turno',trigger:atWork,
-          text:'Vera levanta la vista cuando oye tus pasos.\n\n—Buenos días. Hoy la máquina está de mi lado… por ahora.',choices:[
-            choice('amable','Me alegra verte. ¿Cómo va tu día?',4,5,'charla'),
-            choice('frio','Solo sirve el café, por favor.',-3,-5,'breve')
-          ]},
-        scene('charla','—Un poco mejor ahora.\n\nVera te cuenta una pequeña catástrofe con una bolsa de granos y termina riéndose de sí misma. Después recoge las tazas pendientes. Todavía le queda turno, pero ya no pesa tanto.'),
-        scene('breve','—Claro.\n\nEl café llega sin más conversación. Vera se ocupa del siguiente pedido.'),
-        {id:'ocupada',priority:5,autoClose:true,trigger:atWork,text:'Vera señala tu taza con una sonrisa breve.\n\n—Tengo que seguir con esto. Nos vemos mañana, ¿sí?\n\nSe vuelve hacia la máquina. La conversación ha terminado; su turno continúa.'},
-        {id:'fuera-turno',priority:0,autoClose:true,trigger:{},text:'Vera lleva el delantal doblado bajo el brazo.\n\n—Ahora no estoy atendiendo. Trabajo de ocho a cuatro; pásate cuando esté detrás de la barra.\n\nSigue su camino.'}
-      ]};
-    }
-    function reachable(map,start) {
-      const queue = [{...start}], seen = new Set([`${start.x}:${start.y}`]);
-      for (let i=0;i<queue.length;i++) {
-        const p=queue[i];
-        for (const next of [{x:p.x+1,y:p.y},{x:p.x,y:p.y+1},{x:p.x-1,y:p.y},{x:p.x,y:p.y-1}]) {
-          const key=`${next.x}:${next.y}`;
-          if (!globalThis.NpcCore.isFloor(map,next) || seen.has(key)) continue;
-          seen.add(key);queue.push(next);
-        }
-      }
-      return queue;
-    }
-    function setup(world, position = null) {
-      const W=globalThis.WorldCore, valid=W.validateMap(world);
-      const existing=valid.simulation.objects.find(object => object.id===PLACE_ID);
-      const vera=valid.simulation.npcs.find(npc => npc.id===NPC_ID);
-      if (existing && vera) {
-        if (position && (position.x!==existing.position.x || position.y!==existing.position.y)) throw new Error('El café ya tiene coordenada guardada en este terreno.');
-        return valid;
-      }
-      if (existing || vera || valid.simulation.objects.some(object => object.id==='despensa-lumbre') || valid.simulation.storyTemplates.some(t => t.id===STORY_ID)) throw new Error('Los identificadores de la escena ya están en uso. Revisa sus datos antes de crearla.');
-      const player=valid.simulation.player;
-      if (!player) throw new Error('El terreno necesita un jugador para preparar la escena.');
-      const places=reachable(valid,player.position);
-      const occupied=new Set([...valid.simulation.npcs,...valid.simulation.users,player].map(actor => `${actor.position.x}:${actor.position.y}`));
-      const free=places.filter(p => !occupied.has(`${p.x}:${p.y}`) && !valid.simulation.objects.some(object => object.position.x===p.x && object.position.y===p.y));
-      const cafe=position ?? free[Math.min(5,free.length-1)];
-      if (!cafe || !free.some(p => p.x===cafe.x && p.y===cafe.y)) throw new Error('El café debe estar en suelo libre, alcanzable desde el jugador.');
-      const home=free.find(p => Math.abs(p.x-cafe.x)+Math.abs(p.y-cafe.y)>=3);
-      if (!home) throw new Error('No hay espacio suficiente para separar la casa y el café.');
-      const pantry=free.filter(p => (p.x!==cafe.x || p.y!==cafe.y) && (p.x!==home.x || p.y!==home.y)).sort((a,b) => Math.abs(a.x-cafe.x)+Math.abs(a.y-cafe.y)-Math.abs(b.x-cafe.x)-Math.abs(b.y-cafe.y))[0];
-      if (!pantry) throw new Error('No hay espacio para la despensa del café.');
-      let next=W.validateMap({...valid,simulation:{...valid.simulation,objects:[...valid.simulation.objects,{id:PLACE_ID,name:'Café Lumbre',position:cafe},{id:'despensa-lumbre',name:'Despensa de Lumbre',position:pantry}],storyTemplates:[...valid.simulation.storyTemplates,template()]}});
-      next=W.addNpc(next,{id:NPC_ID,name:'Vera',storyId:STORY_ID,position:home,mapPoints:{home,cafe,despensa:pantry,patrol:cafe},stats:{happiness:55},itinerary:[],objective:null});
-      next=W.updateNpcProfile(next,NPC_ID,{relationship:{userId:player.id,affinity:5}});
-      return W.replaceNpcs(next,next.simulation.npcs.map(npc => npc.id===NPC_ID ? globalThis.BehaviorCore.applyToNpc(next.simulation,npc,next.simulation.storyTemplates.find(t => t.id===STORY_ID)) : npc));
-    }
-    globalThis.CafeCore=Object.freeze({PLACE_ID,STORY_ID,NPC_ID,template,setup});
   })();
   </script>
 
@@ -1300,10 +1780,10 @@
       $('story-available').textContent = `Diálogos habilitados: ${entries.length ? entries.map(entry => entry.id).join(', ') : 'ninguno'}. Se elige la mayor prioridad; en empate, el primero del arreglo.`;
       const last = relation?.lastDialogue;
       const lastEntry = last ? templates.find(template => template.id === last.storyId)?.story.find(entry => entry.id === last.entryId) : null;
-      $('dialogue-output').textContent = lastEntry ? lastEntry.text : (last ? 'El diálogo guardado ya no está en las plantillas actuales.' : 'Todavía no has conversado con este NPC como este usuario.');
+      $('dialogue-output').textContent = lastEntry ? globalThis.StoryCore.renderText(lastEntry.text,npc,user) : (last ? 'El diálogo guardado ya no está en las plantillas actuales.' : 'Todavía no has conversado con este NPC como este usuario.');
       $('dialogue-speaker').textContent = lastEntry ? npc.name : '';
       const active = relation?.activeDialogue;
-      const activeEntry = active?.storyId === npc?.storyId ? activeTemplate?.story.find(entry => entry.id === active.entryId) : null;
+      const activeEntry = active?.storyId === npc?.storyId ? globalThis.StoryCore.resolveEntry(activeTemplate?.story.find(entry => entry.id === active.entryId),npc,user) : null;
       renderDialogueActions('dialogue-choices',map,npc,userId,activeEntry,active);
       $('story-history').textContent = relation ? `Afinidad con ${userId}: ${relation.affinity} · Felicidad del NPC: ${npc.stats.happiness} · Entradas vistas con este NPC: ${relation.seenEntries.length}` : 'Cada usuario conserva su propia relación e historial.';
     }
@@ -1392,11 +1872,8 @@
       const player = map?.simulation.player;
       const clock = map ? globalThis.StoryCore.clockAt(map.simulation) : {day:1,hour:8,minute:0};
       $('world-clock').textContent = `Día ${clock.day} · ${String(clock.hour).padStart(2,'0')}:${String(clock.minute).padStart(2,'0')}`;
-      const cafe = map?.simulation.objects.find(object => object.id === globalThis.CafeCore.PLACE_ID);
-      $('setup-cafe').disabled = !map || Boolean(cafe);
-      $('cafe-x').disabled = $('cafe-y').disabled = !map || Boolean(cafe);
-      if (cafe) { $('cafe-x').value = cafe.position.x; $('cafe-y').value = cafe.position.y; }
-      $('cafe-status').textContent = cafe ? `Café Lumbre · (${cafe.position.x}, ${cafe.position.y}). Coordenada guardada en este terreno. Marca C en la vista de texto; un personaje puede cubrirla.` : 'Deja ambas coordenadas vacías para elegir suelo cercano, o indica una celda libre. La escena se guarda con el terreno.';
+      const cafes = map?.simulation.objects.filter(object => object.kind === 'cafe') ?? [];
+      $('map-places').textContent = map ? map.simulation.objects.map(object => `${object.name} · (${object.position.x}, ${object.position.y})`).join('\n') || 'Este terreno no tiene lugares declarados.' : 'El generador ubicará los lugares al crear el terreno.';
       $('player-position').textContent = player ? `Jugador · x: ${player.position.x}, y: ${player.position.y}` : 'Sin jugador: genera o carga un terreno con suelo libre.';
       const inConversation = Boolean(core.getDialogue(map,player?.id));
       for (const direction of ['north', 'south', 'west', 'east']) $(`player-${direction}`).disabled = !player || inConversation;
@@ -1417,7 +1894,7 @@
       const visibleNpcs = $('show-npcs').checked ? map.simulation.npcs : [];
       if ($('view').value === 'text') {
         const symbols = map.tiles.map(tile => tile === core.TILE.FLOOR ? '.' : '#');
-        if (cafe) symbols[cafe.position.y * map.width + cafe.position.x] = 'C';
+        for (const cafe of cafes) symbols[cafe.position.y * map.width + cafe.position.x] = 'C';
         for (const npc of visibleNpcs) symbols[npc.position.y * map.width + npc.position.x] = 'N';
         if (player) symbols[player.position.y * map.width + player.position.x] = '@';
         const rows = [];
@@ -1433,7 +1910,7 @@
           context.fillStyle = tile === core.TILE.FLOOR ? '#a4bca7' : '#263342';
           context.fillRect(index % map.width * size, Math.floor(index / map.width) * size, size - 1, size - 1);
         });
-        if (cafe) {
+        for (const cafe of cafes) {
           context.fillStyle = '#c99062';
           context.fillRect(cafe.position.x * size, cafe.position.y * size, size - 1, size - 1);
         }
@@ -1460,7 +1937,6 @@
       state.currentMap = core.activateInteractions(core.validateMap(map));
       $('name').value = map.name; $('seed').value = map.seed;
       $('width').value = map.width; $('height').value = map.height;
-      $('cafe-x').value = $('cafe-y').value = '';
       profileDirty = false; profileSelection = '';
       syncStoriesEditor(); syncEditor(); render();
     }
@@ -1573,17 +2049,6 @@
         syncEditor(); render();
         if (persist()) message(`${name} agregado con la plantilla elegida. Pulsa Iniciar o Avanzar un tick.`);
       } catch (error) { message(error.message, true); }
-    });
-    $('setup-cafe').addEventListener('click', () => {
-      stopSimulation();
-      try {
-        const x = String($('cafe-x').value).trim(), y = String($('cafe-y').value).trim();
-        if (Boolean(x) !== Boolean(y)) throw new Error('Indica ambas coordenadas o deja ambas vacías.');
-        state.currentMap = globalThis.CafeCore.setup(state.currentMap,x ? {x:Number(x),y:Number(y)} : null);
-        renderObjectives(state.currentMap); $('objective-npc').value = globalThis.CafeCore.NPC_ID;
-        profileDirty = false; syncStoriesEditor(); syncEditor(); render();
-        if (persist()) message('Café Lumbre y Vera guardados. Inicia los ticks para que vaya a trabajar; acércate a ella y pulsa Hablar con NPC.');
-      } catch (error) { message(error.message,true); }
     });
     $('step-hour').addEventListener('click', () => {
       stopSimulation();
