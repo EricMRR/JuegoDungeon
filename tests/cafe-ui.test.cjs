@@ -27,7 +27,11 @@ function start(data=new Map(), blocked=false) {
  const generated=ui.state().currentMap,place=generated.simulation.objects.find(o=>o.kind==='cafe');
  assert(place);assert.equal(generated.simulation.npcs.length,0);
  e('view').value='text';await ui.fire('view','change');assert.match(e('text-map').textContent,/C/);
- assert(e('new-npc-template').options.some(option=>option.value==='barista-lumbre'));
+ assert(!e('new-npc-template').options.some(option=>option.value==='barista-lumbre'));
+ assert.equal(e('extra-template').value,'barista-lumbre');assert.equal(e('load-extra-template').disabled,false);
+ await ui.fire('load-extra-template');
+ assert.equal(e('load-extra-template').disabled,true);assert(e('new-npc-template').options.some(option=>option.value==='barista-lumbre'));
+ assert.equal(ui.state().currentMap.simulation.npcs.length,0);assert.deepEqual(ui.state().currentMap.simulation.objects,generated.simulation.objects);
  e('new-npc-template').value='barista-lumbre';e('new-npc-name').value='Vera';await ui.fire('add-npc');
  const scene=ui.state().currentMap,veraId=getNpc().id;
  assert.equal(scene.simulation.npcs.length,1);assert.equal(e('objective-npc').value,veraId);
@@ -54,6 +58,7 @@ function start(data=new Map(), blocked=false) {
  // A tick redraw keeps the same choice buttons, so focus and handlers survive.
  const pendingButton=e('dialogue-choices').children[0];await ui.fire('step');assert.equal(e('dialogue-choices').children[0],pendingButton);
  const reloaded=start(ui.data),r=id=>reloaded.elements.get(id);
+ assert.equal(r('load-extra-template').disabled,true);
  assert.equal(reloaded.timers.size,0);assert.equal(r('dialogue-choices').children.length,2);
  assert.match(r('map-places').textContent,/Café Lumbre/);assert.match(r('dialogue-output').textContent,/afloja los hombros/);
  await r('dialogue-choices').children[0].click();
@@ -104,7 +109,7 @@ function start(data=new Map(), blocked=false) {
  assert.equal(auto.elements.get('conversation-panel').hidden,false);assert.equal(auto.elements.get('conversation-speaker').textContent,'Saludador');assert.equal(auto.elements.get('objective-npc').value,'background');
  // Both baristas and a different behavior class use the same normal creation form.
  const reusable=start(),ue=id=>reusable.elements.get(id);
- ue('seed').value='ui-workers';await reusable.fire('generate-form','submit');
+ ue('seed').value='ui-workers';await reusable.fire('generate-form','submit');await reusable.fire('load-extra-template');
  const placesBefore=reusable.state().currentMap.simulation.objects;
  for(const name of ['Vera','Susana']) {
    ue('new-npc-template').value='barista-lumbre';ue('new-npc-name').value=name;await reusable.fire('add-npc');
