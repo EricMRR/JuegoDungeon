@@ -21,19 +21,18 @@ function start(data=new Map(), blocked=false) {
   return {context,elements,fire,data,timers,documentEvents,state:()=>JSON.parse(data.get('juego.terrain.v1'))};
 }
 (async()=>{
- const ui=start(),e=id=>ui.elements.get(id),getNpc=()=>ui.state().currentMap.simulation.npcs.find(n=>n.id==='vera-lumbre');
- assert.equal(e('setup-cafe').disabled,true);
+ const ui=start(),e=id=>ui.elements.get(id),getNpc=()=>ui.state().currentMap.simulation.npcs.find(n=>n.name==='Vera');
+ assert.equal(e('setup-cafe'),undefined);assert.equal(e('cafe-x'),undefined);
  await ui.fire('generate-form','submit');
- assert.equal(e('setup-cafe').disabled,false);
- // Invalid custom coordinates leave the world untouched.
- const initial=ui.state().currentMap;e('cafe-x').value='0';await ui.fire('setup-cafe');
- assert.match(e('status').textContent,/ambas coordenadas/);assert.deepEqual(ui.state().currentMap,initial);
- e('cafe-y').value='0';await ui.fire('setup-cafe');assert.match(e('status').textContent,/suelo libre/);assert.deepEqual(ui.state().currentMap,initial);
- e('cafe-x').value=e('cafe-y').value='';await ui.fire('setup-cafe');
- const scene=ui.state().currentMap,place=scene.simulation.objects.find(o=>o.id==='cafe-lumbre');
- assert.equal(scene.simulation.npcs.length,1);assert.equal(e('objective-npc').value,'vera-lumbre');
- assert.equal(e('setup-cafe').disabled,true);assert.equal(e('cafe-x').disabled,true);
- assert.match(e('cafe-status').textContent,new RegExp(`\\(${place.position.x}, ${place.position.y}\\)`));
+ const generated=ui.state().currentMap,place=generated.simulation.objects.find(o=>o.kind==='cafe');
+ assert(place);assert.equal(generated.simulation.npcs.length,0);
+ e('view').value='text';await ui.fire('view','change');assert.match(e('text-map').textContent,/C/);
+ assert(e('new-npc-template').options.some(option=>option.value==='barista-lumbre'));
+ e('new-npc-template').value='barista-lumbre';e('new-npc-name').value='Vera';await ui.fire('add-npc');
+ const scene=ui.state().currentMap,veraId=getNpc().id;
+ assert.equal(scene.simulation.npcs.length,1);assert.equal(e('objective-npc').value,veraId);
+ assert.deepEqual(scene.simulation.objects,generated.simulation.objects,'adding a character does not prepare or modify the map');
+ assert.match(e('map-places').textContent,/Café Lumbre/);
  // Hidden representation still advances her autonomous trip to work.
  e('view').value='none';await ui.fire('view','change');
  for(let i=0;i<25 && JSON.stringify(getNpc().position)!==JSON.stringify(place.position);i++)await ui.fire('step');
@@ -44,7 +43,7 @@ function start(data=new Map(), blocked=false) {
  const close=neighbors.find(p=>scene.tiles[p.y*scene.width+p.x]==='floor');assert(close);
  const fixture=ui.state().currentMap;fixture.simulation.player.position=close;
  e('file').files=[{size:JSON.stringify(fixture).length,text:async()=>JSON.stringify(fixture)}];await ui.fire('file','change');
- e('objective-npc').value='vera-lumbre';await ui.fire('objective-npc','change');
+ e('objective-npc').value=veraId;await ui.fire('objective-npc','change');
  assert.equal(e('talk').disabled,false);await ui.fire('talk');
  assert.equal(e('dialogue-speaker').textContent,'Vera');assert.match(e('dialogue-output').textContent,/delantal verde/);
  assert.equal(e('dialogue-choices').children.length,3);
@@ -56,7 +55,7 @@ function start(data=new Map(), blocked=false) {
  const pendingButton=e('dialogue-choices').children[0];await ui.fire('step');assert.equal(e('dialogue-choices').children[0],pendingButton);
  const reloaded=start(ui.data),r=id=>reloaded.elements.get(id);
  assert.equal(reloaded.timers.size,0);assert.equal(r('dialogue-choices').children.length,2);
- assert.equal(r('cafe-x').value,place.position.x);assert.match(r('dialogue-output').textContent,/afloja los hombros/);
+ assert.match(r('map-places').textContent,/Café Lumbre/);assert.match(r('dialogue-output').textContent,/afloja los hombros/);
  await r('dialogue-choices').children[0].click();
  const vera=reloaded.state().currentMap.simulation.npcs[0];
  assert.equal(vera.stats.happiness,65);assert.equal(vera.relations[0].affinity,15);assert.equal(vera.relations[0].decisions.length,2);
@@ -103,6 +102,26 @@ function start(data=new Map(), blocked=false) {
  const auto=startWorld(seeking);assert.equal(auto.elements.get('conversation-panel').hidden,true);
  for(let i=0;i<5 && auto.elements.get('conversation-panel').hidden;i++)await auto.fire('step');
  assert.equal(auto.elements.get('conversation-panel').hidden,false);assert.equal(auto.elements.get('conversation-speaker').textContent,'Saludador');assert.equal(auto.elements.get('objective-npc').value,'background');
+ // Both baristas and a different behavior class use the same normal creation form.
+ const reusable=start(),ue=id=>reusable.elements.get(id);
+ ue('seed').value='ui-workers';await reusable.fire('generate-form','submit');
+ const placesBefore=reusable.state().currentMap.simulation.objects;
+ for(const name of ['Vera','Susana']) {
+   ue('new-npc-template').value='barista-lumbre';ue('new-npc-name').value=name;await reusable.fire('add-npc');
+ }
+ const workers=reusable.state().currentMap.simulation.npcs;
+ assert.deepEqual(workers.map(n=>n.name),['Vera','Susana']);assert.equal(workers[0].storyId,workers[1].storyId);
+ assert.notDeepEqual(workers[0].mapPoints.cafe,workers[1].mapPoints.cafe);
+ assert.deepEqual(reusable.state().currentMap.simulation.objects,placesBefore);
+ const registry=JSON.parse(ue('stories-json').value);
+ registry.push({id:'otra-clase',name:'Otra clase',initialStats:{happiness:80},story:[{id:'saludo',trigger:{},text:'Soy {{npc.name}}.'}],states:[{id:'estudiar',name:'Estudiando',trigger:{},route:[{point:'home',waitTicks:7}],objective:null}]});
+ ue('stories-json').value=JSON.stringify(registry);await reusable.fire('apply-stories');
+ assert(ue('new-npc-template').options.some(option=>option.value==='otra-clase'));
+ ue('new-npc-template').value='otra-clase';ue('new-npc-name').value='Elia';await reusable.fire('add-npc');
+ const reader=reusable.state().currentMap.simulation.npcs.find(n=>n.name==='Elia');
+ assert.equal(reader.storyId,'otra-clase');assert.equal(reader.stats.happiness,80);assert.equal(reader.runtime.storyState.stateId,'estudiar');
+ assert.equal(reusable.state().currentMap.simulation.npcs.filter(n=>n.storyId==='barista-lumbre').length,2);
+ console.log('Plantillas UI: café visible desde la generación, altas normales de Vera y Susana, puestos separados y otra plantilla JSON agregada e instanciada desde el mismo formulario: correcto.');
  console.log('Interacción UI: E/espacio, controles nativos y edición, llegada automática, diálogo sobre el juego, navegación con Tab, pulsación repetida, Continuar/Terminar, Escape, recarga, foco estable y mundo en marcha: correcto.');
- console.log('Café UI: coordenadas y creación persistente, marcha sin vista, reloj, decisiones y efectos, rechazo de doble clic, foco estable, recarga de escena y fin de interacción: correcto.');
+ console.log('Café UI: lugar generado y plantilla en el alta normal, marcha sin vista, reloj, decisiones y efectos, rechazo de doble clic, foco estable, recarga de escena y fin de interacción: correcto.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
