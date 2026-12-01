@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.html'),'utf8');
+const {html,load:loadGame}=require('./helpers/load-game.cjs');
 const ctx=vm.createContext({});
-for(const id of ['terrain-core','entities-core','story-core','behavior-core','npc-core','player-core','world-core','terrain-persistence'])vm.runInContext(html.match(new RegExp(`<script id="${id}">([\\s\\S]*?)<\\/script>`))[1],ctx);
+loadGame(ctx);
 const W=ctx.WorldCore,plain=x=>JSON.parse(JSON.stringify(x));
 const terrain={formatVersion:1,id:'map',name:'test',seed:'test',generator:'manual',createdAt:'2026-12-01T00:00:00Z',width:24,height:18,tiles:Array(24*18).fill('rock')};
 for(let y=1;y<17;y++)for(let x=1;x<23;x++)terrain.tiles[y*24+x]='floor';

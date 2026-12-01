@@ -1,7 +1,7 @@
 // node tests/extra-templates.test.cjs — optional content uses the same generic loader.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const html=fs.readFileSync(require('node:path').join(__dirname,'../index-0.0.2.html'),'utf8'),ctx=vm.createContext({});
-for(const match of html.matchAll(/<script id="([^"]+)">([\s\S]*?)<\/script>/g))if(match[1]!=='terrain-ui')vm.runInContext(match[2],ctx);
+const {html,load:loadGame}=require('./helpers/load-game.cjs');const ctx=vm.createContext({});
+loadGame(ctx);
 const W=ctx.WorldCore,S=ctx.StoryCore,plain=x=>JSON.parse(JSON.stringify(x));
 const base=W.generateMap({id:'extras',name:'Extras',seed:'extra-test',width:24,height:18,createdAt:'2026-12-01T00:00:00Z'});
 const original=W.serializeMap(base),metadata=S.listExtraTemplates();
